@@ -1,3 +1,4 @@
+# harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
 import io
 import json
 import os
