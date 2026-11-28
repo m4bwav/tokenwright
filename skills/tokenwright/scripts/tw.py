@@ -16,6 +16,7 @@ Commands
 
 Token counts are estimates (about 4 characters per token for English and code). Use them to rank, not to bill.
 """
+# harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
 
 import os
 import sys
