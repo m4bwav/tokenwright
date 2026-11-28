@@ -15,6 +15,9 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261128-1 · tooling · magnitude 0.2
+Summary to stdout, full data to disk (harvest kitaekatt-floorplan). Hayden Schmitt's floorplan (github.com/haydenschmitty/floorplan, MIT; read through the kitaekatt fork) has its scan script print a compact summary for the agent and keep the full JSON on disk, and its describe step writes one worksheet per module (definitions, docstrings, importers, callers, route handlers, short files quoted) so most files are described without opening them; updates re-read only changed files. Measured 2026-11-28 on a copy of labwright/skills: about 1.2 KB of printed summary for a 201 KB tree (scan.json 4.4 KB), so the agent read roughly 0.6% of the source bytes to get the shape. Supports the existing "script output only what the agent needs" habit; no code taken.
+
 ### R-20261116-1 · subject · magnitude 0.1
 Effort change and the cache (ledger g966cd0, beat claim of +31.9%). Primary source confirms it: changing `output_config.effort` can invalidate message blocks, and on some models the tool and system caches too; setting effort to the model's default equals omitting it; on models with per-message effort, an effort change sent as a `role: "system"` message inside `messages` keeps the cached prefix (platform.claude.com/docs/en/build-with-claude/prompt-caching, "What invalidates the cache", checked 2026-11-16). Local scan: zero mid-session `/effort` changes in all local Claude Code transcripts, so a habit row would almost never fire. Ruled out as a habit; kept here as a fact for refreshes. Open: whether Claude Code sends `/effort` the per-message way.
 
