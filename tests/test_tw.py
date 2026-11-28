@@ -424,6 +424,27 @@ class Window(unittest.TestCase):
             self.assertIn("if compacted at 200K", run("score", str(p), "--window", "200000"))
 
 
+# harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
+class CacheBust(unittest.TestCase):
+    def test_two_hour_gap_large_write_is_one_bust(self):
+        rows = [("2026-11-01T10:00:00Z", 0, 20000, 0), ("2026-11-01T10:01:00Z", 0, 500, 20000),
+                ("2026-11-01T12:01:00Z", 0, 21000, 0), ("2026-11-01T12:02:00Z", 0, 300, 21000)]
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.jsonl"
+            p.write_text("".join(line({"type": "assistant", "requestId": "c%d" % i, "timestamp": ts,
+                                       "message": {"id": "c%d" % i, "content": [], "usage": {
+                                           "input_tokens": inp, "output_tokens": 1, "cache_creation_input_tokens": w,
+                                           "cache_read_input_tokens": r,
+                                           "cache_creation": {"ephemeral_1h_input_tokens": w}}}})
+                                 for i, (ts, inp, w, r) in enumerate(rows)), encoding="utf-8")
+            self.assertEqual(tw.cache_busts(p), [(3, 21000, 7200)])
+            text = run("score", str(p))
+            self.assertIn("cache hit 49.5%, writes 1h 41800 / 5m 0", text)
+            self.assertIn("re-wrote 21000 cache tokens after 2h00m idle", text)
+            data = json.loads(run("score", str(p), "--json"))
+            self.assertEqual([s["kind"] for s in data["sinks"]], ["cache-bust"])
+
+
 # harvestwright: kevintngo-paper-city-skill https://github.com/kevintngo/paper-city-skill tier - 2026-11-28
 def _png(w, h):
     return bytes.fromhex("89504e470d0a1a0a0000000d") + b"IHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big") + bytes(9)
