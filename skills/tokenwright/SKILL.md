@@ -60,7 +60,7 @@ The report names each sink by its kind of waste, after lean manufacturing ([refe
 | Command | Use |
 |---|---|
 | `changed <paths> [--quiet]` | Before a re-read. Prints `unchanged` or a diff. First call stores a snapshot in `.tokenwright/snapshots` |
-| `score [transcript] [--json] [--compare N] [--window N] [--no-subagents]` | After a session or when it felt expensive. Ranks sinks by carried cost, subagent transcripts included, and gives the share of context sent above 400K; `--compare` sets it against the best of the newest N past sessions in the same project; `--window` replays it as if compacted at N tokens (idea from [tokendoctor](https://github.com/localixai/tokendoctor)) |
+| `score [transcript] [--json] [--compare N] [--window N] [--no-subagents]` | After a session or when it felt expensive. Ranks sinks by carried cost, subagent transcripts included, gives the cache hit rate with `cache-bust` sinks (a re-written cache after an idle gap) and the share of context sent above 400K; `--compare` sets it against the best of the newest N past sessions in the same project; `--window` replays it as if compacted at N tokens (idea from [tokendoctor](https://github.com/localixai/tokendoctor)) |
 | `note --saved N --why W --how H` | Records one line of why, how and a rough tokens-saved count in the transcript, for cost reports that read it (chainwright). Optional |
 | `meter [session]` | Tool output so far in a session, counted by the post hook; short enough for a status line |
 | `repeats [transcripts] [--last N]` | Find command sequences repeated across sessions: script candidates |

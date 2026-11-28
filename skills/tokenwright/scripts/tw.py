@@ -3,7 +3,8 @@
 
 Commands
   changed <paths...>      skip a re-read: report which files changed since the last snapshot, print only the diff
-  score [transcript]      rank the token sinks in a Claude Code transcript (JSONL) and name the fix
+  score [transcript]      rank the token sinks in a Claude Code transcript (JSONL) and name the fix;
+                          cache hit rate, 1h/5m writes, cache-bust sinks (idea: kitaekatt/plugins-kit cache-kit, MIT)
   repeats <transcripts..> find command sequences repeated across sessions: script candidates
   skill <dir>             token cost of a skill or plugin: what loads always, on trigger, on demand
   estimate <paths...>     rough token count of files (chars / 2.3)
@@ -29,7 +30,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -250,7 +251,7 @@ def load_events(path):
             req = rec.get("requestId") or msg.get("id")
             if msg.get("usage") and rec.get("type") == "assistant" and (not req or req not in seen_req):
                 seen_req.add(req)   # one response spans several lines that repeat its usage
-                yield "usage", msg["usage"]
+                yield "usage", dict(msg["usage"], _ts=rec.get("timestamp"))
             content = msg.get("content")
             if not isinstance(content, list):
                 continue
@@ -302,6 +303,9 @@ def score(path):
             turn += 1
             for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
                 usage[k] += int(d.get(k) or 0)
+            cc = d.get("cache_creation") if isinstance(d.get("cache_creation"), dict) else {}
+            usage["cache_write_1h"] += int(cc.get("ephemeral_1h_input_tokens") or 0)
+            usage["cache_write_5m"] += int(cc.get("ephemeral_5m_input_tokens") or 0)
             usage["turns"] += 1
             continue
         if kind == "use":
@@ -365,7 +369,54 @@ def score(path):
             last_fail[key] = i
     # a sink is paid again as cache read on every later turn until compaction or /clear
     sinks = [s + (s[1] * max(0, turn - at_turn.get(s[2], turn)),) for s in sinks]
+    for req, w, gap in cache_busts(path):   # a bust is paid once, as cache write; nothing carried
+        idle = ("after %s idle" % _dur(gap)) if gap is not None else "idle gap unknown"
+        sinks.append(("cache-bust", w, req, "request %d re-wrote %d cache tokens %s" % (req, w, idle),
+                      "a pause over the cache TTL (5m, or 1h) re-writes the whole prefix: finish or hand off "
+                      "before a long break, or keep breaks under the TTL", 0))
     return sinks, usage, n
+
+
+def _dur(s):
+    return "%dh%02dm" % (s // 3600, s % 3600 // 60) if s >= 3600 else "%dm%02ds" % (s // 60, s % 60)
+
+
+# harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
+# Cache hit rate, TTL split and cache-bust detection: idea from cache-kit (kitaekatt/plugins-kit, MIT), written fresh.
+CACHE_BUST_SHARE = 0.5      # after the first request, a cache write above this share of the request's input is a bust
+
+
+def _ts_seconds(ts):
+    import datetime as _dt
+    try:
+        return _dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def cache_busts(path):
+    """Requests (after the first) that re-wrote most of the cache: (request no., write tokens, idle gap s)."""
+    busts, prev, req = [], None, 0
+    for k, d in load_events(path):
+        if k != "usage":
+            continue
+        req += 1
+        t = _ts_seconds(d.get("_ts")) if d.get("_ts") else None
+        gap = int(t - prev) if t is not None and prev is not None else None
+        prev = t if t is not None else prev
+        w = int(d.get("cache_creation_input_tokens") or 0)
+        sent = w + int(d.get("input_tokens") or 0) + int(d.get("cache_read_input_tokens") or 0)
+        if req > 1 and sent and w > CACHE_BUST_SHARE * sent:
+            busts.append((req, w, gap))
+    return busts
+
+
+def cache_line(usage):
+    sent = usage["input_tokens"] + usage["cache_read_input_tokens"] + usage["cache_creation_input_tokens"]
+    if not sent:
+        return None
+    return "cache hit %.1f%%, writes 1h %d / 5m %d" % (100.0 * usage["cache_read_input_tokens"] / sent,
+                                                      usage["cache_write_1h"], usage["cache_write_5m"])
 
 
 LONG_CONTEXT = 400000       # requests above this context size cost more per token on long-context pricing
@@ -439,6 +490,8 @@ def cmd_score(a):
         out("turns %d, tool calls %d; input %d, cache read %d, cache write %d, output %d tokens" % (
             usage["turns"], n, usage["input_tokens"], usage["cache_read_input_tokens"],
             usage["cache_creation_input_tokens"], usage["output_tokens"]))
+    if usage and cache_line(usage):
+        out(cache_line(usage))
     if sizes:
         out("context sent %d tokens; %.0f%% of it in requests above %dK context" % (
             ctx["context_tokens"], ctx["long_context_share_pct"], LONG_CONTEXT // 1000))
