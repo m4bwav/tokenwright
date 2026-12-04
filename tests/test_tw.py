@@ -605,6 +605,12 @@ class CrushTest(unittest.TestCase):
             o, _ = self.crush(json.dumps(rows))
             self.assertTrue(o.startswith("["), s)
 
+    def test_nonfinite_floats_and_odd_keys_stay_json(self):
+        for text in ('[{"a":NaN},{"a":1.5}]', '[{"a":Infinity},{"a":1}]',
+                     '[{"i":5},{"i":6}]', '[{"a\\nb":1},{"a\\nb":2}]', '[{"null":1},{"null":2}]'):
+            o, _ = self.crush(text)
+            self.assertTrue(o.startswith("["), text)
+
     def test_mixed_keys_stay_json(self):
         rows = [{"n": i, "kind": "a"} for i in range(50)]
         rows[1] = {"n": 1, "other": "b"}

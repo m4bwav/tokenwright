@@ -920,7 +920,9 @@ def cmd_crush(a):
         # (https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/toonify_token_optimization)
         if not a.json and cols and all(isinstance(r, dict) and list(r) == cols and not any(
                 isinstance(v, (dict, list)) or isinstance(v, str) and _csv_unsafe(v)
-                for v in r.values()) for r in rows):
+                or isinstance(v, float) and v - v != 0  # NaN or Infinity would print like the strings "nan"/"inf"
+                for v in r.values()) for r in rows) and "i" not in cols and not any(
+                _csv_unsafe(c) for c in cols):
             import csv
             import io
             buf = io.StringIO()
