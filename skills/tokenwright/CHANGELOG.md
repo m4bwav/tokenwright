@@ -2,6 +2,10 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261204-1 · 2026-12-04 · Version 0.4.10: levers.md orders the API cost levers, one per round
+- because: technique harvest (as-cost-levers). The anthropics/skills claude-api cost guide (https://github.com/anthropics/skills/tree/6e83444/skills/claude-api, Apache-2.0) applies cost levers in a fixed order with the model swap last and one lever per measured round; written fresh. levers.md listed the levers but gave no order and no one-at-a-time rule.
+- files: references/levers.md, versions.
+
 ### C-20261203-3 · 2026-12-03 · Version 0.4.8: `tw.py usage` rolls up all transcripts by day, model, project or session
 - because: technique harvest (ac-chronicle-stats). chronicle-stats and ai-credits-breakdown in github/awesome-copilot (https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats, MIT) break local Copilot usage down by day, model, session, call type and prompt-cache state; written fresh for Claude Code transcripts, no code copied. `score` ranked one session; nothing summed across sessions. `usage` walks every JSONL under ~/.claude/projects (subagent files included), dedupes responses by request id, and prints calls, fresh input, output, cache read, cache write, estimated list-price dollars (Opus 5/25, Sonnet 3/15, Haiku 1/5 per MTok; cache read 0.1x, 5m write 1.25x, 1h write 2x; unknown models left out and counted) and the share of calls that reused (cache read at least half the input) or rebuilt the cache, plus up to three tips. Measured on 30 days: 94,892 calls, 95% of estimated spend on one model; held-out project (harvestwright): 117 calls, output 53,319 and cache read 11,110,142, equal to the sums from `load_events`. A 7-day scan of 5.4 GB of transcripts took 11 s.
 - files: scripts/tw.py, SKILL.md, versions, ../../tests/test_tw.py.
