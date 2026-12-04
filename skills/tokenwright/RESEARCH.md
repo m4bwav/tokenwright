@@ -15,6 +15,10 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261203-1 · practice · magnitude 0.1
+
+Checked the InsiderLLM token audit guide (https://insiderllm.com/guides/token-audit-guide/, 2026-12-03; harvest al-token-audit). Already covered: a per-call usage log (`tw.py score` sums input, cache read and cache write and reports the hit rate), caching, batch, routing and history resend. One fact to recheck against the tool-use docs: every tool definition is sent on every request (the page, citing Anthropic, gives a few hundred tokens of base cost plus about 150 per tool), so unused MCP servers and tools take up context on every turn. The page's savings figures are worked out from list prices, not measured. No change to tw.py.
+
 ### R-20261128-1 · tooling · magnitude 0.2
 Summary to stdout, full data to disk (harvest kitaekatt-floorplan). Hayden Schmitt's floorplan (github.com/haydenschmitty/floorplan, MIT; read through the kitaekatt fork) has its scan script print a compact summary for the agent and keep the full JSON on disk, and its describe step writes one worksheet per module (definitions, docstrings, importers, callers, route handlers, short files quoted) so most files are described without opening them; updates re-read only changed files. Measured 2026-11-28 on a copy of labwright/skills: about 1.2 KB of printed summary for a 201 KB tree (scan.json 4.4 KB), so the agent read roughly 0.6% of the source bytes to get the shape. Supports the existing "script output only what the agent needs" habit; no code taken.
 
