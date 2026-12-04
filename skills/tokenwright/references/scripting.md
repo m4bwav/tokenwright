@@ -1,5 +1,5 @@
 # Scripting a repeating or solved job
-n<!-- harvestwright: morluto-rea https://github.com/morluto/rea (retry classes in error lines; idea only, written fresh) -->
+<!-- harvestwright: morluto-rea https://github.com/morluto/rea (retry classes in error lines; idea only, written fresh) -->
 
 Loaded on demand from the hub (habits 'script what repeats' and 'script what you solved once'). Was the tokenwright-script skill until 0.4.0; cut after two A/B runs showed no gain (T-20261117-8).
 

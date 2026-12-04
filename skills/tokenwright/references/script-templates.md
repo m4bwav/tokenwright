@@ -1,5 +1,5 @@
 # Script templates
-n<!-- harvestwright: morluto-rea https://github.com/morluto/rea (retry classes in error lines; idea only, written fresh) -->
+<!-- harvestwright: morluto-rea https://github.com/morluto/rea (retry classes in error lines; idea only, written fresh) -->
 
 ## Python (standard library)
 
