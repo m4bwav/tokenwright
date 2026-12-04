@@ -15,6 +15,10 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261204-1 · practice · magnitude 0.1
+
+Terse output modes in github/awesome-copilot (https://github.com/github/awesome-copilot/tree/main/skills/steno-mode and instructions/caveman-mode.instructions.md, MIT, read 2026-12-04; harvest ac-terse-modes). steno-mode claims about 40% fewer response tokens with code, paths, commands and numbers kept exact; caveman-mode targets 50 to 70%. Neither cites a measurement. Measured 2026-12-04 on four hand-written replies (a bug fix with code, a review, a test summary, a concept explanation), each in three styles, counted with cl100k as a stand-in for Claude's tokenizer: padded 707 tokens, short plain prose 402, steno 347. Steno against padded is 51% fewer, so the claim holds against a chatty baseline. Against the short plain answers SKILL.md already asks for it is 14% fewer (8 to 21% per reply), and all 25 code literals survived. That matches the independent tests in R-20261030-4 (about 8.5%, close to "be brief"). The rest of the cost is readability: abbreviations such as ctr, req and w/o. No change; the output-side rule stays "short plain answers". Revisit if a measured A/B on real sessions shows more than 20% over plain.
+
 ### R-20261203-3 · practice · magnitude 0.1
 
 Checked the InsiderLLM "ghost knowledge" guide (https://insiderllm.com/guides/ghost-knowledge-rag-stale-embeddings/, read 2026-12-03; harvest al-ghost-knowledge). Its problem: stale RAG chunks cite files that were deleted or renamed. Its fixes are re-indexing on change, sweeping for orphans, and checking the source path at answer time. Our docs have no embedding index. everlast lint already flags dead paths and dead relative links in active entries, and everlast recheck reports cited files that are MISSING or CHANGED since they were last verified. On technique-harvest/ai-docs, lint found 19 dead paths. A separate link walk found 13 more, all in a copied third-party doc or false positives. No change.
