@@ -579,6 +579,22 @@ class CrushTest(unittest.TestCase):
         j, _ = self.crush(text, "--json")
         self.assertLess(len(o), len(j))
 
+    def test_csv_null_and_bool_like_json(self):
+        rows = [{"n": i, "v": None, "b": True, "s": ""} for i in range(10)]
+        rows[0]["b"] = False
+        o, _ = self.crush(json.dumps(rows))
+        self.assertEqual(o.splitlines()[1], "0,0,null,false,")
+        self.assertEqual(o.splitlines()[2], "1,1,null,true,")
+
+    def test_newline_value_stays_json(self):
+        rows = [{"n": i, "s": "a"} for i in range(10)]
+        rows[9]["s"] = "x\ny"
+        o, _ = self.crush(json.dumps(rows))
+        self.assertTrue(o.startswith("["))
+        rows[9]["s"] = "x\ry"
+        o, _ = self.crush(json.dumps(rows))
+        self.assertTrue(o.startswith("["))
+
     def test_mixed_keys_stay_json(self):
         rows = [{"n": i, "kind": "a"} for i in range(50)]
         rows[1] = {"n": 1, "other": "b"}

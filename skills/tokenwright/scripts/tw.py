@@ -908,14 +908,16 @@ def cmd_crush(a):
         # alla-toon: flat uniform rows print as CSV, 17-32% fewer tokens than compact JSON
         # (https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/toonify_token_optimization)
         if not a.json and cols and all(isinstance(r, dict) and list(r) == cols and not any(
-                isinstance(v, (dict, list)) for v in r.values()) for r in rows):
+                isinstance(v, (dict, list)) or isinstance(v, str) and ("\n" in v or "\r" in v)
+                for v in r.values()) for r in rows):
             import csv
             import io
             buf = io.StringIO()
             w = csv.writer(buf, lineterminator="\n")
             w.writerow(["i"] + cols)
             for i, r in zip(keep, rows):
-                w.writerow([i] + ["" if r[c] is None else r[c] for c in cols])
+                w.writerow([i] + [json.dumps(r[c]) if r[c] is None or isinstance(r[c], bool) else r[c]
+                                  for c in cols])
             out(buf.getvalue().rstrip("\n"))
         else:
             kept = [{"i": i, "item": items[i]} for i in keep]
