@@ -18,6 +18,7 @@ Commands
 Token counts are estimates (about 4 characters per token for English and code). Use them to rank, not to bill.
 """
 # harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
+# harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
 
 import os
 import sys
@@ -384,6 +385,7 @@ def _dur(s):
 
 
 # harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
+# harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
 # Cache hit rate, TTL split and cache-bust detection: idea from cache-kit (kitaekatt/plugins-kit, MIT), written fresh.
 CACHE_BUST_SHARE = 0.5      # after the first request, a cache write above this share of the request's input is a bust
 

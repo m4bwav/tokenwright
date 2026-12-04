@@ -1,4 +1,5 @@
 # harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
+# harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
 import io
 import json
 import os
@@ -426,6 +427,7 @@ class Window(unittest.TestCase):
 
 
 # harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
+# harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
 class CacheBust(unittest.TestCase):
     def test_two_hour_gap_large_write_is_one_bust(self):
         rows = [("2026-11-01T10:00:00Z", 0, 20000, 0), ("2026-11-01T10:01:00Z", 0, 500, 20000),
