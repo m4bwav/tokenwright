@@ -2,6 +2,10 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261203-2 · 2026-12-03 · Version 0.4.7: `tw.py crush` prints flat uniform rows as CSV
+- because: technique harvest (alla-toon). The awesome-llm-apps toonify_token_optimization folder (https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/toonify_token_optimization, Apache-2.0) pitches TOON for tabular data; written fresh, no code copied. Measured on 100-row sets (o200k): CSV is 17 to 32% fewer tokens than compact JSON and TOON trails CSV by 5 to 8 points, so CSV. When every kept item is a flat dict with the same keys, `crush` prints `i,<keys>` and one CSV row per item; mixed or nested items keep the JSON view, and `--json` forces it. Habits row added.
+- files: scripts/tw.py, references/habits.md, versions, ../../tests/test_tw.py.
+
 ### C-20261203-1 · 2026-12-03 · Version 0.4.6: `tw.py crush`, a triage view of big JSON and log output
 - because: technique harvest (alla-headroom). Headroom (https://github.com/headroomlabs-ai/headroom, Apache-2.0, via the awesome-llm-apps headroom folder) keeps the first and last items of a JSON array plus anomalies and stores the original for retrieval; written fresh, no code copied, proxy and model compression skipped. `crush` keeps head 3, tail 2 and every item with a field value seen in at most 3% of items (fields with 2 to 10 distinct values), or for logs prints digit-masked line templates with counts plus every line off the modal level, and saves the full input to a temp folder. Measured: 22,042 to 1,130 chars on 100 demo log rows with the FATAL needle kept; 711,577 to 85,012 on 100 GitHub issues. The big-output hook warning now names it. Habits row added.
 - files: scripts/tw.py, SKILL.md, references/habits.md, versions, ../../tests/test_tw.py.

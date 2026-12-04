@@ -547,11 +547,11 @@ class Images(unittest.TestCase):
 
 
 class CrushTest(unittest.TestCase):
-    def crush(self, text):
+    def crush(self, text, *extra):
         d = tempfile.mkdtemp()
         f = Path(d) / "in.txt"
         f.write_bytes(text.encode("utf-8"))
-        o = run("crush", str(f), "--save", d)
+        o = run("crush", str(f), "--save", d, *extra)
         saved = Path(o.strip().splitlines()[-1].split("full output at ")[1])
         return o, saved.read_bytes().decode("utf-8")
 
@@ -566,9 +566,25 @@ class CrushTest(unittest.TestCase):
         self.assertEqual(saved, text)
 
     def test_uniform_array_keeps_head_and_tail(self):
-        o, _ = self.crush(json.dumps([{"n": i, "kind": "a"} for i in range(50)]))
+        o, _ = self.crush(json.dumps([{"n": i, "kind": "a"} for i in range(50)]), "--json")
         kept = json.loads(o.splitlines()[0])
         self.assertEqual([k["i"] for k in kept], [0, 1, 2, 48, 49])
+
+    def test_flat_uniform_array_prints_csv(self):
+        text = json.dumps([{"n": i, "kind": "a"} for i in range(50)])
+        o, _ = self.crush(text)
+        lines = o.splitlines()
+        self.assertEqual(lines[0], "i,n,kind")
+        self.assertEqual(lines[1:6], ["0,0,a", "1,1,a", "2,2,a", "48,48,a", "49,49,a"])
+        j, _ = self.crush(text, "--json")
+        self.assertLess(len(o), len(j))
+
+    def test_mixed_keys_stay_json(self):
+        rows = [{"n": i, "kind": "a"} for i in range(50)]
+        rows[1] = {"n": 1, "other": "b"}
+        o, _ = self.crush(json.dumps(rows))
+        self.assertTrue(o.startswith("["))
+        json.loads(o.splitlines()[0])
 
     def test_object_with_array(self):
         o, _ = self.crush(json.dumps({"total": 30, "items": list(range(30))}))
