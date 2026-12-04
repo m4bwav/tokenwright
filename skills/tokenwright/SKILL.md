@@ -65,6 +65,7 @@ The report names each sink by its kind of waste, after lean manufacturing ([refe
 | `meter [session]` | Tool output so far in a session, counted by the post hook; short enough for a status line |
 | `repeats [transcripts] [--last N]` | Find command sequences repeated across sessions: script candidates |
 | `skill <dir>` | Cost of a skill or plugin: always loaded, on trigger, on demand |
+| `usage [--by day\|model\|project\|session] [--days N] [--project P]` | Roll up every transcript under ~/.claude/projects: calls, fresh input, output, cache read and write, estimated list-price dollars, share of calls that reused or rebuilt the prompt cache, and tips (days are UTC; idea from [chronicle-stats](https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats)) |
 | `crush [file\|-] [--save DIR]` | Triage view of big JSON (head 3, tail 2, items with a rare field value) or a log (line templates with counts, off-level lines); saves the full input and prints its path. Lossy: use `jq` when the field is known (idea from [Headroom](https://github.com/headroomlabs-ai/headroom)) |
 | `estimate <paths>` | Rough tokens of files before loading them |
 | `catalog <tidy args>` | The whole skill catalog: forwards to tokenwright-catalog's tidy.py |

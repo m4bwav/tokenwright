@@ -13,6 +13,10 @@ Commands
   note --saved N --why W --how H   record, in the transcript, why and how tokenwright was used and the tokens
                           you think it saved (cost reports such as chainwright read it; prints one word)
   meter [session]         tool output so far in a session, as counted by the hook (for a status line)
+  usage [--by day]        roll up every transcript under ~/.claude/projects by day, model, project or
+                          session: fresh input, output, cache read/write, estimated list-price dollars,
+                          share of calls that reused or rebuilt the prompt cache, tips
+                          (idea: github/awesome-copilot chronicle-stats, MIT)
   crush [file|-]          triage view of big JSON or log output: head, tail and rare items; full copy saved to disk
 
 Token counts are estimates (about 4 characters per token for English and code). Use them to rank, not to bill.
@@ -33,8 +37,10 @@ import math
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
+# harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
-VERSION = "0.4.7"
+
+VERSION = "0.4.8"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -955,6 +961,163 @@ def cmd_crush(a):
     return 0
 
 
+# harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
+# Cross-session usage rollup: idea from chronicle-stats and ai-credits-breakdown (github/awesome-copilot, MIT),
+# written fresh for Claude Code transcripts. Prices are list prices per million tokens (estimates, not a bill).
+PRICES = (("opus-4-1", 15, 75), ("opus-4-2025", 15, 75), ("claude-3-opus", 15, 75), ("opus", 5, 25),
+          ("sonnet", 3, 15), ("haiku-3", 0.25, 1.25), ("haiku", 1, 5))
+CACHE_READ_X, CACHE_5M_X, CACHE_1H_X = 0.1, 1.25, 2.0
+REUSED_SHARE = 0.5          # a call whose input is at least this share cache read reused the prompt cache
+
+
+def _price(model):
+    m = (model or "").lower()
+    for key, pin, pout in PRICES:
+        if key in m:
+            return pin, pout
+    return None
+
+
+def usage_calls(root, since=None, project=None):
+    """Yield one dict per billed model call in every transcript under root (subagent files included)."""
+    root = Path(root)
+    seen = set()
+    for f in sorted(root.glob("**/*.jsonl")):
+        parts = f.relative_to(root).parts
+        proj = parts[0] if len(parts) > 1 else f.stem
+        if project and project.lower() not in proj.lower():
+            continue
+        session = f.parent.parent.name if f.parent.name == "subagents" else f.stem
+        try:
+            fh = open(f, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                if '"usage"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                msg = rec.get("message") if isinstance(rec, dict) else None
+                if rec.get("type") != "assistant" or not isinstance(msg, dict) \
+                        or not isinstance(msg.get("usage"), dict):
+                    continue
+                model = msg.get("model") or "?"
+                if model == "<synthetic>":
+                    continue
+                req = rec.get("requestId") or msg.get("id")
+                if req:
+                    if req in seen:     # one response spans several lines that repeat its usage
+                        continue
+                    seen.add(req)
+                day = str(rec.get("timestamp") or "")[:10] or "?"
+                if since and day < since:
+                    continue
+                u = msg["usage"]
+                w = int(u.get("cache_creation_input_tokens") or 0)
+                cc = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else {}
+                w1h = min(int(cc.get("ephemeral_1h_input_tokens") or 0), w)
+                yield {"day": day, "model": model, "project": proj, "session": session,
+                       "fresh": int(u.get("input_tokens") or 0), "out": int(u.get("output_tokens") or 0),
+                       "read": int(u.get("cache_read_input_tokens") or 0), "w5m": w - w1h, "w1h": w1h}
+
+
+def call_cost(c):
+    p = _price(c["model"])
+    if not p:
+        return None
+    pin, pout = p
+    return (c["fresh"] * pin + c["out"] * pout + c["read"] * pin * CACHE_READ_X
+            + c["w5m"] * pin * CACHE_5M_X + c["w1h"] * pin * CACHE_1H_X) / 1e6
+
+
+def cache_state(c):
+    writes = c["w5m"] + c["w1h"]
+    if not c["read"] and not writes:
+        return "uncached"
+    total = c["fresh"] + c["read"] + writes
+    return "reused" if c["read"] >= REUSED_SHARE * total else "rebuilt"
+
+
+def usage_rollup(calls, by):
+    rows = defaultdict(Counter)
+    for c in calls:
+        r = rows[c[by]]
+        for k in ("fresh", "out", "read", "w5m", "w1h"):
+            r[k] += c[k]
+        r["calls"] += 1
+        r[cache_state(c)] += 1
+        cost = call_cost(c)
+        if cost is None:
+            r["unpriced"] += 1
+        else:
+            r["usd_micro"] += int(round(cost * 1e6))
+    return rows
+
+
+def usage_tips(total, by_model):
+    tips = []
+    calls = total["calls"] or 1
+    if total["rebuilt"] / calls > 0.2:
+        tips.append("%d%% of calls rebuilt the prompt cache: pauses past the cache TTL and edits to early "
+                    "context re-write the prefix; finish or hand off before a break"
+                    % (100 * total["rebuilt"] // calls))
+    paid = total["usd_micro"] or 1
+    top = sorted(by_model.items(), key=lambda kv: -kv[1]["usd_micro"])[:1]
+    for model, r in top:
+        if "opus" in str(model).lower() and r["usd_micro"] / paid > 0.7:
+            tips.append("%s is %d%% of estimated spend: send searches and mechanical steps to a cheaper "
+                        "subagent model" % (model, 100 * r["usd_micro"] // paid))
+    ins = total["fresh"] + total["read"] + total["w5m"] + total["w1h"]
+    if ins and total["read"] / ins < 0.7:
+        tips.append("cache read is only %d%% of input tokens: keep the prompt prefix stable (same CLAUDE.md, "
+                    "skills and tools) so later calls reuse it" % (100 * total["read"] // ins))
+    return tips
+
+
+def cmd_usage(a):
+    root = Path(a.root) if a.root else Path.home() / ".claude" / "projects"
+    if not root.is_dir():
+        sys.exit("no transcripts under %s" % root)
+    since = a.since
+    if a.days and not since:
+        import datetime
+        since = (datetime.date.today() - datetime.timedelta(days=a.days - 1)).isoformat()
+    calls = list(usage_calls(root, since, a.project))
+    rows = usage_rollup(calls, a.by)
+    total = Counter()
+    for r in rows.values():
+        total.update(r)
+    tips = usage_tips(total, rows if a.by == "model" else usage_rollup(calls, "model"))
+    if a.by == "day":
+        order = sorted(rows.items(), reverse=True)
+    else:
+        order = sorted(rows.items(), key=lambda kv: (-kv[1]["usd_micro"], -kv[1]["calls"]))
+    order = order[:a.top] if a.top else order
+    if a.json:
+        print(json.dumps({"since": since, "by": a.by, "total": dict(total),
+                          "rows": {k: dict(v) for k, v in order}, "tips": tips}, indent=1))
+        return 0
+
+    def line(key, r):
+        c = r["calls"] or 1
+        return "%-28s %7d %10d %9d %12d %10d %9.2f %4d%% %4d%%" % (
+            str(key)[-28:], r["calls"], r["fresh"], r["out"], r["read"], r["w5m"] + r["w1h"],
+            r["usd_micro"] / 1e6, 100 * r["reused"] // c, 100 * r["rebuilt"] // c)
+    print("%-28s %7s %10s %9s %12s %10s %9s %5s %5s" % (a.by, "calls", "fresh_in", "output", "cache_read",
+                                                        "cache_wr", "est_usd", "reuse", "rebld"))
+    for k, r in order:
+        print(line(k, r))
+    print(line("TOTAL", total))
+    if total["unpriced"]:
+        print("(%d calls on models without a list price are left out of est_usd)" % total["unpriced"])
+    for t in tips:
+        print("tip: " + t)
+    return 0
+
+
 TIDY = Path(__file__).resolve().parent.parent.parent / "tokenwright-catalog" / "scripts" / "tidy.py"
 
 
@@ -1016,6 +1179,15 @@ def main(argv=None):
     s.add_argument("--why", default="")
     s.add_argument("--how", default="")
     s.set_defaults(fn=cmd_note)
+    s = sub.add_parser("usage", help="roll up all transcripts by day, model, project or session")
+    s.add_argument("--root", help="transcript folder (default ~/.claude/projects)")
+    s.add_argument("--by", choices=("day", "model", "project", "session"), default="day")
+    s.add_argument("--days", type=int, default=0, help="only the last N days")
+    s.add_argument("--since", help="only calls on or after YYYY-MM-DD")
+    s.add_argument("--project", help="only project folders whose name contains this")
+    s.add_argument("--top", type=int, default=0, help="print at most N rows")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_usage)
     s = sub.add_parser("crush", help="triage view of big JSON/log output; full copy saved to disk")
     s.add_argument("file", nargs="?", help="file to read (default stdin)")
     s.add_argument("--keep-head", type=int, default=3)
