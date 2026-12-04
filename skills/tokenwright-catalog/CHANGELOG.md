@@ -2,7 +2,12 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
-Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
+Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead bundled link) and ST025 (hardcoded credential)
+- because: harvest ac-agent-skills-rubric (awesome-copilot instructions/agent-skills.instructions.md, MIT): of its checklist, relative links to bundled files and no hardcoded credentials were the two mechanical rules lint did not check; the rest were covered (ST001, ST004-ST009, ST016, ST020, ST023) or judgement.
+- files: scripts/tidy.py (missing_bundled_links, bundled_secrets, lint_skill, BODY_RULES), references/rules.md (ST024, ST025), SKILL.md (rule range, version), ../../tests/test_tidy.py (test_missing_bundled_link_and_secret), versions.
+- Measured on the owner's skills: 38 installed skills 35 findings before and after; 267 source skills 296 before, 297 after (the one is a real dead-link set in a partial copy of sfxwright). evals/ and tests/ are skipped because redaction tests hold fake tokens (everlast-capture). Not adopted as checks: script --help (Blender and test scripts would fire), Gotchas section, step counts (judgement).
+
+### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
