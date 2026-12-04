@@ -881,6 +881,17 @@ def crush_log(lines):
     return templates, odd
 
 
+def _csv_unsafe(v):
+    """A string that splits a CSV row or reads as a JSON scalar ("null", "true", "1") keeps the output JSON."""
+    if len((v + "x").splitlines()) > 1 or "\r" in v:
+        return True
+    try:
+        json.loads(v)
+        return True
+    except ValueError:
+        return False
+
+
 def cmd_crush(a):
     try:
         sys.stdout.reconfigure(errors="replace")
@@ -908,7 +919,7 @@ def cmd_crush(a):
         # alla-toon: flat uniform rows print as CSV, 17-32% fewer tokens than compact JSON
         # (https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/toonify_token_optimization)
         if not a.json and cols and all(isinstance(r, dict) and list(r) == cols and not any(
-                isinstance(v, (dict, list)) or isinstance(v, str) and ("\n" in v or "\r" in v)
+                isinstance(v, (dict, list)) or isinstance(v, str) and _csv_unsafe(v)
                 for v in r.values()) for r in rows):
             import csv
             import io

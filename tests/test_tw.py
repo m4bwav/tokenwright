@@ -594,6 +594,16 @@ class CrushTest(unittest.TestCase):
         rows[9]["s"] = "x\ry"
         o, _ = self.crush(json.dumps(rows))
         self.assertTrue(o.startswith("["))
+        rows[9]["s"] = "x y"
+        o, _ = self.crush(json.dumps(rows))
+        self.assertTrue(o.startswith("["))
+
+    def test_literal_like_strings_stay_json(self):
+        for s in ("null", "true", "1", "-2.5"):
+            rows = [{"n": i, "s": "a"} for i in range(10)]
+            rows[0]["s"] = s
+            o, _ = self.crush(json.dumps(rows))
+            self.assertTrue(o.startswith("["), s)
 
     def test_mixed_keys_stay_json(self):
         rows = [{"n": i, "kind": "a"} for i in range(50)]
