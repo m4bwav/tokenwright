@@ -27,6 +27,8 @@
 | ST021 | warn | a reference file links to another markdown file in the skill | Anthropic: keep references one level deep; nested files may be read partially (head -100) |
 | ST022 | info | a reference file over 100 lines with no contents list in its first 40 lines | Anthropic: table of contents for reference files over 100 lines |
 | ST023 | warn | a backslash path (`scripts\x.py`) in SKILL.md | Anthropic: forward slashes work on every platform |
+| ST024 | warn | a relative markdown link in SKILL.md (outside code) whose target does not exist | awesome-copilot Agent Skills rubric: relative paths for every bundled resource; a dead link sends the agent nowhere |
+| ST025 | error | a credential-shaped string (Anthropic, OpenAI, GitHub, AWS, Google, Slack keys, private key blocks) in SKILL.md, scripts/, references/, assets/ or templates/; evals/ and tests/ are skipped | awesome-copilot Agent Skills rubric: no hardcoded credentials |
 
 ## Body sections (`sections`, `split`)
 

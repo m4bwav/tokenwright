@@ -403,6 +403,21 @@ class TestBody(Base):
         nested, _ = tidy.reference_problems(os.path.join(self.user, "demo"))
         self.assertEqual(nested, ["references/a.md"])
 
+    def test_missing_bundled_link_and_secret(self):
+        body = "# Demo\n\nSee [ref](references/here.md), [gone](references/gone.md), [web](https://x.io/a.md).\n\n```\n[example](nope.md)\n```\n"
+        p = skill(self.user, "demo", PAINT, body=body)
+        write(os.path.join(self.user, "demo", "references", "here.md"), "# Here\n")
+        write(os.path.join(self.user, "demo", "evals", "evals.json"), '{"token": "ghp_' + "a" * 36 + '"}')
+        s = tidy.parse_skill(p)
+        s.update({"id": "demo", "plugin": None})
+        rules = {r: m for r, _, m in tidy.lint_skill(s)}
+        self.assertIn("references/gone.md", rules["ST024"])
+        self.assertNotIn("nope.md", rules["ST024"])
+        self.assertNotIn("ST025", rules)  # test fixtures under evals/ may carry fake tokens
+        write(os.path.join(self.user, "demo", "scripts", "call.py"), 'KEY = "sk-ant-' + "b" * 30 + '"\n')
+        rules = {r: m for r, _, m in tidy.lint_skill(s)}
+        self.assertIn("scripts/call.py", rules["ST025"])
+
 
 class TestParking(Base):
     def cfg(self, name):

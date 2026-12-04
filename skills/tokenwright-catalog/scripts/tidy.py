@@ -36,7 +36,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.8"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.9"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -397,7 +397,47 @@ QUOTED_RE = re.compile(r"(?<![\w])'[^']{3,80}'(?![\w])|\"[^\"]{3,80}\"|‘[^’]
 XML_RE = re.compile(r"<[A-Za-z/][^>]{0,40}>")
 
 SEV = {"error": 3, "warn": 2, "info": 1}
-BODY_RULES = ("ST016", "ST020", "ST021", "ST022", "ST023")  # about the body and its files, not the description
+BODY_RULES = ("ST016", "ST020", "ST021", "ST022", "ST023", "ST024", "ST025")  # about the body and its files, not the description
+
+
+# ST024/ST025 (harvestwright: ac-agent-skills-rubric https://github.com/github/awesome-copilot/tree/main/instructions/agent-skills.instructions.md tier A 2026-12-03):
+# the Agent Skills rubric asks for relative links to bundled files and no hardcoded credentials. Links inside code are
+# examples, not references; evals/ and tests/ are skipped because redaction tests carry fake tokens on purpose.
+REL_LINK_RE = re.compile(r"\]\((?!https?:|mailto:|#|/|[A-Za-z]:|<)([^)\s#?]+)")
+SECRET_RE = re.compile(r"(sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|"
+                       r"AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)")
+SHIPPED_DIRS = ("scripts", "references", "assets", "templates")
+
+
+def missing_bundled_links(path):
+    """Relative markdown link targets in SKILL.md (outside code) that do not exist next to it."""
+    text = re.sub(r"```.*?```|~~~.*?~~~", "", read_text(path), flags=re.S)
+    text = re.sub(r"`[^`\n]*`|<!--.*?-->", "", text, flags=re.S)
+    base = os.path.dirname(os.path.abspath(path))
+    out = []
+    for m in REL_LINK_RE.finditer(text):
+        target = m.group(1).replace("%20", " ")
+        if target not in out and not os.path.exists(os.path.join(base, target)):
+            out.append(target)
+    return out
+
+
+def bundled_secrets(skill_dir):
+    """Files ('rel/path') in SKILL.md or the shipped folders holding a credential-shaped string."""
+    files = [os.path.join(skill_dir, "SKILL.md")]
+    for d in SHIPPED_DIRS:
+        files += [p for p in glob.glob(os.path.join(skill_dir, d, "**", "*"), recursive=True) if os.path.isfile(p)]
+    out = []
+    for p in files:
+        if not os.path.isfile(p) or os.path.getsize(p) > 1_000_000 or "__pycache__" in p:
+            continue
+        try:
+            text = open(p, encoding="utf-8", errors="ignore").read()
+        except OSError:
+            continue
+        if SECRET_RE.search(text):
+            out.append(os.path.relpath(p, skill_dir).replace(os.sep, "/"))
+    return out
 
 
 def lint_skill(s, catalog=None, sim_threshold=0.45):
@@ -454,6 +494,12 @@ def lint_skill(s, catalog=None, sim_threshold=0.45):
             add(("ST022", "info", "reference files over 100 lines without a contents list at the top: %s" % ", ".join(no_toc[:3])))
         if re.search(r"(?<![\\\w])(scripts|references|reference|assets)\\[\w.-]+", read_text(s["path"])):
             add(("ST023", "warn", "backslash path in SKILL.md; use forward slashes (they work on every OS)"))
+        missing = missing_bundled_links(s["path"])
+        if missing:
+            add(("ST024", "warn", "SKILL.md links to bundled files that do not exist: %s" % ", ".join(missing[:5])))
+        leaked = bundled_secrets(os.path.dirname(os.path.abspath(s["path"])))
+        if leaked:
+            add(("ST025", "error", "credential-shaped string in a shipped file (%s); keep secrets in the environment or a credential helper" % ", ".join(leaked[:3])))
     comp = s["fm"].get("compatibility")
     if isinstance(comp, str) and len(comp) > 500:
         add(("ST017", "error", "compatibility is %d chars (spec max 500)" % len(comp)))
