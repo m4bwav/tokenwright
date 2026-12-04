@@ -29,7 +29,7 @@ Read [references/habits.md](references/habits.md) for each habit's when, how and
 - Search, then read a range: `Grep -n` (with `-C 3`), then Read with offset and limit. Read whole only to edit much of a file or when it is short (under about 200 lines).
 - Don't re-read after your own Edit: the tool errors if it failed. Re-read only the changed range if you must.
 - Before re-reading to check for changes, run `tw.py changed <paths>`: unchanged files cost one line, changed ones only their diff. `git diff --stat` does the same inside a repo.
-- Trim command output at the source: `head`, `tail -n`, `--stat`, `-q`, `--oneline`, Grep `head_limit` and `files_with_matches`, `jq` field picks.
+- Trim command output at the source: `head`, `tail -n`, `--stat`, `-q`, `--oneline`, Grep `head_limit` and `files_with_matches`, `jq` field picks. Output already big and the needed field unknown: pipe it through `tw.py crush` (head, tail and outliers; the full copy stays on disk).
 - Outline before sections: headings, `grep -n '^#'`, symbol lists, then one section (readwright for books and PDFs).
 - Set a read budget per task and keep a list of the sections already read; read the whole source only when the budgeted evidence fails (idea from [SparseRead](https://huggingface.co/papers/2608.22237), authors' benchmark numbers, not measured here).
 - Shrink images before reading them; one 1568 px image is about 1,600 tokens.
@@ -65,6 +65,7 @@ The report names each sink by its kind of waste, after lean manufacturing ([refe
 | `meter [session]` | Tool output so far in a session, counted by the post hook; short enough for a status line |
 | `repeats [transcripts] [--last N]` | Find command sequences repeated across sessions: script candidates |
 | `skill <dir>` | Cost of a skill or plugin: always loaded, on trigger, on demand |
+| `crush [file\|-] [--save DIR]` | Triage view of big JSON (head 3, tail 2, items with a rare field value) or a log (line templates with counts, off-level lines); saves the full input and prints its path. Lossy: use `jq` when the field is known (idea from [Headroom](https://github.com/headroomlabs-ai/headroom)) |
 | `estimate <paths>` | Rough tokens of files before loading them |
 | `catalog <tidy args>` | The whole skill catalog: forwards to tokenwright-catalog's tidy.py |
 
