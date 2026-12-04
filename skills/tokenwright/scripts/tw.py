@@ -13,6 +13,7 @@ Commands
   note --saved N --why W --how H   record, in the transcript, why and how tokenwright was used and the tokens
                           you think it saved (cost reports such as chainwright read it; prints one word)
   meter [session]         tool output so far in a session, as counted by the hook (for a status line)
+  crush [file|-]          triage view of big JSON or log output: head, tail and rare items; full copy saved to disk
 
 Token counts are estimates (about 4 characters per token for English and code). Use them to rank, not to bill.
 """
@@ -31,7 +32,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-VERSION = "0.4.5"
+VERSION = "0.4.6"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -744,7 +745,8 @@ def cmd_hook(a):
             size = int(IMAGE_TOKENS * CHARS_PER_TOKEN)   # base64 length is not the image's token cost
         if size >= BIG_OUTPUT_CHARS and name != "Read":
             msg = ("tokenwright: that %s output was ~%d tokens. Next time trim at the source (head, --stat, -q, "
-                   "head_limit) or hand the sweep to a subagent." % (name, tokens(size)))
+                   "head_limit), pipe big JSON or logs through `tw.py crush`, "
+                   "or hand the sweep to a subagent." % (name, tokens(size)))
         # A subagent's hooks carry the parent's session_id plus agent_id; its output never reaches
         # the main context, so it stays off the main meter (T-20261116-7).
         note = None if ev.get("agent_id") else meter_add(ev.get("session_id"), name, size)
@@ -817,6 +819,109 @@ def cmd_note(a):
     return 0
 
 
+# ---------------------------------------------------------------- crush
+# harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
+# Idea (keep first and last items plus anomalies, keep the original retrievable) from Headroom's SmartCrusher and CCR;
+# written fresh, no code copied.
+
+_MASK = re.compile(r"0x[0-9a-fA-F]+|\b(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{8,}\b|\d+")
+_LEVEL = re.compile(r"\b(TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERROR|FATAL|CRITICAL|PANIC)\b", re.I)
+
+
+def _big_array(data):
+    if isinstance(data, list):
+        return data, None
+    if isinstance(data, dict):
+        found = []
+
+        def walk(d, path, depth):
+            for k, v in d.items():
+                if isinstance(v, list):
+                    found.append((path + k, v))
+                elif isinstance(v, dict) and depth < 3:
+                    walk(v, path + k + ".", depth + 1)
+        walk(data, "", 0)
+        if found:
+            k, v = max(found, key=lambda kv: len(kv[1]))
+            return v, k
+    return None, None
+
+
+def crush_items(items, head=3, tail=2, rare=0.03):
+    """Indexes to keep and the rare field=value pairs that pulled items in."""
+    n = len(items)
+    keep = set(range(min(head, n))) | set(range(max(0, n - tail), n))
+    why = []
+    fields = sorted({k for it in items if isinstance(it, dict) for k in it})
+    limit = max(1, int(rare * n))
+    for f in fields:
+        vals = [json.dumps(it.get(f), sort_keys=True) if isinstance(it, dict) else "<item>" for it in items]
+        counts = Counter(vals)
+        if len(counts) > 10 or len(counts) < 2:
+            continue
+        for v, c in counts.items():
+            if c <= limit:
+                keep.update(i for i, x in enumerate(vals) if x == v)
+                why.append("%s=%s" % (f, v[:30]))
+    return sorted(keep), why
+
+
+def crush_log(lines):
+    """Templates with counts, plus every line whose level is not the most common level."""
+    templates = Counter(_MASK.sub("#", ln.strip()) for ln in lines if ln.strip())
+    levels = []
+    for ln in lines:
+        m = _LEVEL.search(ln)
+        levels.append(m.group(1).upper() if m else None)
+    modal = Counter(lv for lv in levels if lv).most_common(1)
+    modal = modal[0][0] if modal else None
+    odd = [(i, ln) for i, (ln, lv) in enumerate(zip(lines, levels)) if lv and lv != modal]
+    return templates, odd
+
+
+def cmd_crush(a):
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
+    try:
+        raw = sys.stdin.buffer.read() if a.file in (None, "-") else Path(a.file).read_bytes()
+    except OSError as e:
+        print("crush: cannot read %s: %s" % (a.file, e.strerror or e), file=sys.stderr)
+        return 2
+    save_dir = Path(a.save or Path(__import__("tempfile").gettempdir()) / "tokenwright-crush")
+    save_dir.mkdir(parents=True, exist_ok=True)
+    full = save_dir / ("%s.txt" % hashlib.sha1(raw).hexdigest()[:12])
+    full.write_bytes(raw)
+    text = raw.decode("utf-8-sig", "replace")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    items, key = _big_array(data) if data is not None else (None, None)
+    if items is not None:
+        keep, why = crush_items(items, a.keep_head, a.keep_tail, a.rare)
+        kept = [{"i": i, "item": items[i]} for i in keep]
+        out(json.dumps(kept if key is None else {key: kept}, separators=(",", ":"), ensure_ascii=False))
+        out("crush: kept %d of %d items%s%s, full output at %s" % (
+            len(keep), len(items), " (rare: %s)" % ", ".join(why[:8]) if why else "",
+            "; only array %s shown, the rest of the object left out" % key if key else "", full))
+        return 0
+    lines = text.splitlines()
+    templates, odd = crush_log(lines)
+    for t, c in templates.most_common(a.top):
+        out("%6d  %s" % (c, t[:200]))
+    if len(templates) > a.top:
+        out("   ... %d more templates" % (len(templates) - a.top))
+    for i, ln in odd[:50]:
+        out("line %d: %s" % (i + 1, ln[:300]))
+    if len(odd) > 50:
+        out("   ... %d more off-level lines" % (len(odd) - 50))
+    out("crush: %d lines, %d templates, %d off-level lines, full output at %s" % (
+        len(lines), len(templates), len(odd), full))
+    return 0
+
+
 TIDY = Path(__file__).resolve().parent.parent.parent / "tokenwright-catalog" / "scripts" / "tidy.py"
 
 
@@ -878,6 +983,14 @@ def main(argv=None):
     s.add_argument("--why", default="")
     s.add_argument("--how", default="")
     s.set_defaults(fn=cmd_note)
+    s = sub.add_parser("crush", help="triage view of big JSON/log output; full copy saved to disk")
+    s.add_argument("file", nargs="?", help="file to read (default stdin)")
+    s.add_argument("--keep-head", type=int, default=3)
+    s.add_argument("--keep-tail", type=int, default=2)
+    s.add_argument("--rare", type=float, default=0.03, help="a field value in at most this share of items is kept")
+    s.add_argument("--top", type=int, default=20, help="log templates to print")
+    s.add_argument("--save", help="folder for the full copy (default: temp/tokenwright-crush)")
+    s.set_defaults(fn=cmd_crush)
     a = p.parse_args(argv)
     return a.fn(a)
 

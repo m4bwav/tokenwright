@@ -2,6 +2,10 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261203-1 · 2026-12-03 · Version 0.4.6: `tw.py crush`, a triage view of big JSON and log output
+- because: technique harvest (alla-headroom). Headroom (https://github.com/headroomlabs-ai/headroom, Apache-2.0, via the awesome-llm-apps headroom folder) keeps the first and last items of a JSON array plus anomalies and stores the original for retrieval; written fresh, no code copied, proxy and model compression skipped. `crush` keeps head 3, tail 2 and every item with a field value seen in at most 3% of items (fields with 2 to 10 distinct values), or for logs prints digit-masked line templates with counts plus every line off the modal level, and saves the full input to a temp folder. Measured: 22,042 to 1,130 chars on 100 demo log rows with the FATAL needle kept; 711,577 to 85,012 on 100 GitHub issues. The big-output hook warning now names it. Habits row added.
+- files: scripts/tw.py, SKILL.md, references/habits.md, versions, ../../tests/test_tw.py.
+
 ### C-20261128-2 · 2026-11-28 · Version 0.4.5: `tw.py score` prints the cache hit rate and finds cache busts
 - because: technique harvest (kitaekatt-cache-report). The idea of a per-request prompt-cache report with the 1h/5m write split comes from cache-kit in kitaekatt/plugins-kit (https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit, MIT); written fresh, no code copied. `score` now prints `cache hit NN%, writes 1h N / 5m N` and a `cache-bust` sink: after the first request, a cache write above 50% of that request's input, with the idle gap before it. On a real 34-request session one bust re-wrote 144,091 tokens (46% of the session's cache writes) after 1h27m idle; held-out session: one bust of 110,113 after 1h01m, none reported before.
 - files: scripts/tw.py, versions, ../../tests/test_tw.py.

@@ -544,5 +544,43 @@ class Images(unittest.TestCase):
             self.assertIn("demo: on-demand includes 3 image(s), ~2510 tokens", run("skill", str(s)))
 
 
+class CrushTest(unittest.TestCase):
+    def crush(self, text):
+        d = tempfile.mkdtemp()
+        f = Path(d) / "in.txt"
+        f.write_bytes(text.encode("utf-8"))
+        o = run("crush", str(f), "--save", d)
+        saved = Path(o.strip().splitlines()[-1].split("full output at ")[1])
+        return o, saved.read_bytes().decode("utf-8")
+
+    def test_needle_kept_and_big_cut(self):
+        rows = [{"ts": i, "level": "INFO", "msg": "request %d ok" % i, "svc": "api"} for i in range(100)]
+        rows[67] = {"ts": 67, "level": "FATAL", "msg": "db down", "svc": "api"}
+        text = json.dumps(rows, indent=2)
+        o, saved = self.crush(text)
+        self.assertIn('"FATAL"', o)
+        self.assertIn("kept 6 of 100", o)
+        self.assertLess(len(o), len(text) * 0.1)
+        self.assertEqual(saved, text)
+
+    def test_uniform_array_keeps_head_and_tail(self):
+        o, _ = self.crush(json.dumps([{"n": i, "kind": "a"} for i in range(50)]))
+        kept = json.loads(o.splitlines()[0])
+        self.assertEqual([k["i"] for k in kept], [0, 1, 2, 48, 49])
+
+    def test_object_with_array(self):
+        o, _ = self.crush(json.dumps({"total": 30, "items": list(range(30))}))
+        self.assertIn("{\"items\":[", o)
+        self.assertIn("kept 5 of 30", o)
+
+    def test_log_templates_and_off_level(self):
+        lines = ["2026-12-03 10:00:%02d INFO served id=%d" % (i % 60, i) for i in range(200)]
+        lines.insert(120, "2026-12-03 10:02:00 ERROR disk full")
+        o, _ = self.crush("\n".join(lines) + "\n")
+        self.assertIn("   200  #-#-# #:#:# INFO served id=#", o)
+        self.assertIn("line 121: 2026-12-03 10:02:00 ERROR disk full", o)
+        self.assertIn("201 lines, 2 templates, 1 off-level lines", o)
+
+
 if __name__ == "__main__":
     unittest.main()
