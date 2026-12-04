@@ -633,5 +633,45 @@ class CrushTest(unittest.TestCase):
         self.assertIn("201 lines, 2 templates, 1 off-level lines", o)
 
 
+class Usage(unittest.TestCase):
+    def rec(self, req, day, model, fresh, out, read, w5m=0, w1h=0):
+        return line({"type": "assistant", "requestId": req, "timestamp": day + "T10:00:00Z",
+                     "message": {"id": req, "model": model, "usage": {
+                         "input_tokens": fresh, "output_tokens": out, "cache_read_input_tokens": read,
+                         "cache_creation_input_tokens": w5m + w1h,
+                         "cache_creation": {"ephemeral_5m_input_tokens": w5m, "ephemeral_1h_input_tokens": w1h}},
+                         "content": []}})
+
+    def test_rollup_dedupe_cost_cache_state(self):
+        with tempfile.TemporaryDirectory() as d:
+            proj = Path(d) / "proj-a"
+            (proj / "s1" / "subagents").mkdir(parents=True)
+            r1 = self.rec("q1", "2026-12-01", "claude-opus-5-5", 10, 1000, 0, w5m=1000000)
+            (proj / "s1.jsonl").write_text(r1 + r1 + self.rec("q2", "2026-12-02", "claude-opus-5-5", 10, 0, 900000),
+                                           encoding="utf-8")
+            (proj / "s1" / "subagents" / "a.jsonl").write_text(
+                self.rec("q3", "2026-12-02", "claude-sonnet-5", 0, 1000000, 0)
+                + self.rec("q4", "2026-12-02", "mystery-model", 1, 1, 0), encoding="utf-8")
+            calls = list(tw.usage_calls(d))
+            self.assertEqual(len(calls), 4)                      # q1 counted once
+            self.assertEqual({c["session"] for c in calls}, {"s1"})
+            states = sorted(tw.cache_state(c) for c in calls)
+            self.assertEqual(states, ["rebuilt", "reused", "uncached", "uncached"])
+            rows = tw.usage_rollup(calls, "model")
+            # opus: 1M 5m writes at 6.25 + 1000 out at 25/M + 900k reads at 0.5 + 20 fresh at 5/M
+            self.assertAlmostEqual(rows["claude-opus-5-5"]["usd_micro"] / 1e6, 6.25 + 0.025 + 0.45 + 0.0001, 4)
+            self.assertEqual(rows["claude-sonnet-5"]["usd_micro"], 15000000)
+            self.assertEqual(rows["mystery-model"]["unpriced"], 1)
+            self.assertEqual(len(list(tw.usage_calls(d, since="2026-12-02"))), 3)
+            self.assertEqual(list(tw.usage_calls(d, project="nope")), [])
+            out = run("usage", "--root", d, "--by", "day")
+            self.assertIn("2026-12-02", out)
+            self.assertIn("TOTAL", out)
+            self.assertIn("left out of est_usd", out)
+            data = json.loads(run("usage", "--root", d, "--by", "project", "--json"))
+            self.assertEqual(data["total"]["calls"], 4)
+            self.assertTrue(data["tips"])
+
+
 if __name__ == "__main__":
     unittest.main()
