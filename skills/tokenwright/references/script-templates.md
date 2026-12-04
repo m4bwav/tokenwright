@@ -13,10 +13,19 @@ def run(cmd, dry):
     if dry:
         print("would run:", " ".join(cmd))
         return ""
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        fail("%s not found" % cmd[0], "change", "install it or put it on PATH")
     if r.returncode:
-        sys.exit("FAILED %s (exit %d): %s" % (cmd[0], r.returncode, r.stderr.strip().splitlines()[-1:]))
+        fail("%s exit %d: %s" % (cmd[0], r.returncode, (r.stderr.strip().splitlines() or ["(no stderr)"])[-1]),
+             "unknown", "check what it left behind, then rerun")
     return r.stdout
+
+
+def fail(what, retry, fix):
+    # one line the calling agent can act on; retry is same | change | never | unknown
+    sys.exit("FAILED %s; retry: %s; fix: %s" % (what, retry, fix))
 
 
 def main():
