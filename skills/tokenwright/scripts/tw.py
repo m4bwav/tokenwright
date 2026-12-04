@@ -33,7 +33,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-VERSION = "0.4.6"
+VERSION = "0.4.7"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -881,6 +881,17 @@ def crush_log(lines):
     return templates, odd
 
 
+def _csv_unsafe(v):
+    """A string that splits a CSV row or reads as a JSON scalar ("null", "true", "1") keeps the output JSON."""
+    if len((v + "x").splitlines()) > 1 or "\r" in v:
+        return True
+    try:
+        json.loads(v)
+        return True
+    except ValueError:
+        return False
+
+
 def cmd_crush(a):
     try:
         sys.stdout.reconfigure(errors="replace")
@@ -903,8 +914,27 @@ def cmd_crush(a):
     items, key = _big_array(data) if data is not None else (None, None)
     if items is not None:
         keep, why = crush_items(items, a.keep_head, a.keep_tail, a.rare)
-        kept = [{"i": i, "item": items[i]} for i in keep]
-        out(json.dumps(kept if key is None else {key: kept}, separators=(",", ":"), ensure_ascii=False))
+        rows = [items[i] for i in keep]
+        cols = list(rows[0]) if rows and isinstance(rows[0], dict) else None
+        # alla-toon: flat uniform rows print as CSV, 17-32% fewer tokens than compact JSON
+        # (https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/toonify_token_optimization)
+        if not a.json and cols and all(isinstance(r, dict) and list(r) == cols and not any(
+                isinstance(v, (dict, list)) or isinstance(v, str) and _csv_unsafe(v)
+                or isinstance(v, float) and v - v != 0  # NaN or Infinity would print like the strings "nan"/"inf"
+                for v in r.values()) for r in rows) and "i" not in cols and not any(
+                _csv_unsafe(c) for c in cols):
+            import csv
+            import io
+            buf = io.StringIO()
+            w = csv.writer(buf, lineterminator="\n")
+            w.writerow(["i"] + cols)
+            for i, r in zip(keep, rows):
+                w.writerow([i] + [json.dumps(r[c]) if r[c] is None or isinstance(r[c], bool) else r[c]
+                                  for c in cols])
+            out(buf.getvalue().rstrip("\n"))
+        else:
+            kept = [{"i": i, "item": items[i]} for i in keep]
+            out(json.dumps(kept if key is None else {key: kept}, separators=(",", ":"), ensure_ascii=False))
         out("crush: kept %d of %d items%s%s, full output at %s" % (
             len(keep), len(items), " (rare: %s)" % ", ".join(why[:8]) if why else "",
             "; only array %s shown, the rest of the object left out" % key if key else "", full))
@@ -992,6 +1022,7 @@ def main(argv=None):
     s.add_argument("--rare", type=float, default=0.03, help="a field value in at most this share of items is kept")
     s.add_argument("--top", type=int, default=20, help="log templates to print")
     s.add_argument("--save", help="folder for the full copy (default: temp/tokenwright-crush)")
+    s.add_argument("--json", action="store_true", help="JSON view even when the kept items fit a CSV table")
     s.set_defaults(fn=cmd_crush)
     a = p.parse_args(argv)
     return a.fn(a)
