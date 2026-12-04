@@ -15,6 +15,10 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261203-2 · practice · magnitude 0.1
+
+Checked the InsiderLLM prompt debt guide (https://insiderllm.com/guides/prompt-debt-system-prompt-maintenance/, 2026-02-25, read 2026-12-03; harvest al-prompt-debt). Its upkeep rules are already covered: a size budget, contradictions, dead rules, a changelog, regression tests and a monthly review (by `tidy.py startup`, Claude Code's `/doctor prompt-audit`, and the evergreen changelog and evals). Its 1,500- and 2,000-token review thresholds are opinion. The one measurement it cites is IFScale: instruction following drops as the number of instructions grows, and the best model managed 68% at 500 instructions. A scan of the user's startup files for expired rules (temporary, until, remove by) found 0 hits on 2026-12-03, so no check was added. No change to tidy.py.
+
 ### R-20261203-1 · practice · magnitude 0.1
 
 Checked the InsiderLLM token audit guide (https://insiderllm.com/guides/token-audit-guide/, 2026-12-03; harvest al-token-audit). Already covered: a per-call usage log (`tw.py score` sums input, cache read and cache write and reports the hit rate), caching, batch, routing and history resend. One fact to recheck against the tool-use docs: every tool definition is sent on every request (the page, citing Anthropic, gives a few hundred tokens of base cost plus about 150 per tool), so unused MCP servers and tools take up context on every turn. The page's savings figures are worked out from list prices, not measured. No change to tw.py.
