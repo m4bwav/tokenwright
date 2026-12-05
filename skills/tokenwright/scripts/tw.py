@@ -40,7 +40,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.10"
+VERSION = "0.4.11"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -298,6 +298,18 @@ def _bash_reads_whole(cmd):
     return m.group(2).strip('"') if m else None
 
 
+
+CODE_EXTS = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".cs", ".rb", ".php", ".kt", ".swift", ".c", ".cpp", ".h", ".lua", ".sh", ".ps1")
+
+
+def whole_read_hint(fp):
+    """Fix hint for a whole read: code files get the def/class grep, other files the search hint."""
+    # harvestwright: acs-lean-ctx https://github.com/yvgude/lean-ctx note - 2026-12-04
+    # (def/class grep 387 tokens vs 14668 for a whole read of tw.py)
+    if str(fp).lower().endswith(CODE_EXTS):
+        return "grep -nE '^\\s*(def|class|function|func) ' for the shape, then Read offset/limit"
+    return "search first (Grep -n with -C), then Read offset/limit; or readwright outline"
+
 def score(path):
     uses, sinks = {}, []
     usage = Counter()
@@ -339,7 +351,7 @@ def score(path):
             # a second whole read is counted once, as a repeat read
             if lines >= BIG_FILE_LINES and not prev and not inp.get("offset") and not inp.get("limit"):
                 sinks.append(("whole-read", tokens(size), i, "Read %s whole (%d lines)" % (fp, lines),
-                              "search first (Grep -n with -C), then Read offset/limit; or readwright outline"))
+                              whole_read_hint(fp)))
             if prev:
                 edited_between = any(prev[-1] < e < i for e in edits[fp])
                 own_edit = edited_between and not inp.get("offset")
