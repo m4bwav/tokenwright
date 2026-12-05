@@ -22,6 +22,7 @@ def make_stub(dst):
     for ev in glob.glob(os.path.join(ROOT, "skills", "*", "evals")):
         skill = os.path.basename(os.path.dirname(ev))
         shutil.copytree(ev, os.path.join(dst, "skills", skill, "evals"))
+    shutil.copytree(os.path.join(ROOT, "evals"), os.path.join(dst, "evals"))  # cases and fixtures, kept out of the installed skill
     p = json.load(open(os.path.join(ROOT, "plugin.json"), encoding="utf-8"))
     p.update(name=p["name"] + "-stub", skills="./noskills")
     p.pop("hooks", None)

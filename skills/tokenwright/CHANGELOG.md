@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261205-1 · 2026-12-05 · Version 0.4.12: slimmer SKILL.md and install, eval cases at the repo root
+- because: size budget review (SKILL.md 2,060 tokens against 1,800 green, habits.md 2,810 against 2,500, installed folder 612 KB against 600).
+- files: SKILL.md (tw.py commands: one paragraph; the table moved to references/tw-commands.md), references/habits.md ("Reported in the field" to references/field-reports.md), references/levers.md ("API side" to references/api-levers.md), evals/cases and evals/fixtures (moved from skills/tokenwright/evals to the repo root; evals.json stays), scripts/ab_eval.py (copies the root evals into the stub), AGENTS.md.
+- SKILL.md 1,735 tokens at most, largest reference 2,336, installed folder 365 KB. The tracked repository (1,062 KB) stays yellow. Includes 0.4.11, which was never tagged.
+
 ### C-20261204-2 · 2026-12-04 · Version 0.4.11: code-shape grep habit; `score` names it for whole reads of code
 - because: technique harvest (acs-lean-ctx, note). lean-ctx (https://github.com/yvgude/lean-ctx, Apache-2.0) ships an AST signature outline; a def/class grep gave the same 55 entries for 387 tokens against 14,668 for a whole read of tw.py (AST outline 673), so the habit is one grep line, not a subcommand. The score hint for whole reads of code files pointed at readwright, which reads documents.
 - files: SKILL.md, scripts/tw.py, versions, ../../tests/test_tw.py.

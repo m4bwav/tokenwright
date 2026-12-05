@@ -1,0 +1,18 @@
+# tw.py commands
+
+Back to [SKILL.md](../SKILL.md). `scripts/tw.py`, standard-library Python 3.9+.
+
+| Command | Use |
+|---|---|
+| `changed <paths> [--quiet]` | Before a re-read. Prints `unchanged` or a diff. First call stores a snapshot in `.tokenwright/snapshots` |
+| `score [transcript] [--json] [--compare N] [--window N] [--no-subagents]` | After a session or when it felt expensive. Ranks sinks by carried cost, subagent transcripts included, gives the cache hit rate with `cache-bust` sinks (a re-written cache after an idle gap) and the share of context sent above 400K; `--compare` sets it against the best of the newest N past sessions in the same project; `--window` replays it as if compacted at N tokens (idea from [tokendoctor](https://github.com/localixai/tokendoctor)) |
+| `note --saved N --why W --how H` | Records one line of why, how and a rough tokens-saved count in the transcript, for cost reports that read it (chainwright). Optional |
+| `meter [session]` | Tool output so far in a session, counted by the post hook; short enough for a status line |
+| `repeats [transcripts] [--last N]` | Find command sequences repeated across sessions: script candidates |
+| `skill <dir>` | Cost of a skill or plugin: always loaded, on trigger, on demand |
+| `usage [--by day\|model\|project\|session] [--days N] [--project P]` | Roll up every transcript under ~/.claude/projects: calls, fresh input, output, cache read and write, estimated list-price dollars, share of calls that reused or rebuilt the prompt cache, and tips (days are UTC; idea from [chronicle-stats](https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats)) |
+| `crush [file\|-] [--save DIR]` | Triage view of big JSON (head 3, tail 2, items with a rare field value) or a log (line templates with counts, off-level lines); saves the full input and prints its path. Lossy: use `jq` when the field is known (idea from [Headroom](https://github.com/headroomlabs-ai/headroom)) |
+| `estimate <paths>` | Rough tokens of files before loading them |
+| `catalog <tidy args>` | The whole skill catalog: forwards to tokenwright-catalog's tidy.py |
+
+Token counts are estimates (characters / 2.3, measured on current Claude models; T-20261116-10). Use them to rank, not to bill. For exact counts use the API's token counting endpoint.
