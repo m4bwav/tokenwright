@@ -1,7 +1,8 @@
 """Size budget for tokenwright. Run from the repository root: python scripts/budget.py
 
 A plugin about saving tokens has to be cheap itself. The always-loaded footprint (the skill descriptions, read in
-every session) and the installed size must stay small. Exit 2 at red, 0 otherwise; a yellow is reported so the
+every session) and the markdown an agent may read must stay small;
+scripts are run, not read, so raw sizes are info rows. Exit 2 at red, 0 otherwise; a yellow is reported so the
 maintainer can be told. Tokens are estimated as bytes / 4.
 """
 import json
@@ -19,9 +20,50 @@ BUDGETS = [
     ("largest description, characters (harness cuts at 1,536)", 700, 1000),
     ("largest SKILL.md tokens (loaded on every use)", 1800, 2500),
     ("largest reference file tokens (loaded on demand)", 2500, 4000),
-    ("installed skills folder KB (eval fixtures included)", 600, 900),
-    ("tracked repository KB", 1024, 3072),
+    # only on-demand reading counts; green is today's 190 KB plus headroom
+    ("readable markdown in skills/, KB (evals and fixtures excluded)", 250, 400),
 ]
+
+
+# Size rule (2026-12-05): only text an agent reads counts against the budget. Raw installed size, tracked repository
+# size and script size are info rows: printed, never yellow, red only past a ceiling that signals an accident.
+READABLE = {".md", ".markdown", ".txt"}
+NOT_LOADED = {"evals", "fixtures", "__pycache__"}
+CEIL_INSTALLED_KB, CEIL_REPO_KB, CEIL_FILE_KB = 5 * 1024, 20 * 1024, 1024
+
+
+def skill_files(skills):
+    return [p for p in skills.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+
+
+def readable_kb(skills):
+    """KB of markdown and kb text under skills/ that an agent may read; evals and fixtures excluded."""
+    return sum(p.stat().st_size for p in skill_files(skills) if p.suffix.lower() in READABLE
+               and not NOT_LOADED & set(p.relative_to(skills).parts)) // 1024
+
+
+def tracked_kb(root, fallback):
+    try:
+        out = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout.split(b"\0")
+        return sum((root / t.decode()).stat().st_size for t in out if t and (root / t.decode()).exists()) // 1024
+    except (OSError, subprocess.CalledProcessError):
+        return fallback
+
+
+def info_row(label, value, ceiling, where=""):
+    """A row that is printed but never yellow (green and yellow both show the ceiling); red only above it."""
+    return {"measure": label, "value": value, "green": ceiling, "yellow": ceiling,
+            "status": "red" if value > ceiling else "info", "worst": where}
+
+
+def size_info_rows(root, skills):
+    files = skill_files(skills)
+    big = max(files, key=lambda p: p.stat().st_size)
+    inst = sum(p.stat().st_size for p in files) // 1024
+    return [info_row("installed skills folder KB (info: scripts run, not read)", inst, CEIL_INSTALLED_KB),
+            info_row("tracked repository KB (info)", tracked_kb(root, inst), CEIL_REPO_KB),
+            info_row("largest file under skills/ KB (info)", big.stat().st_size // 1024, CEIL_FILE_KB,
+                     big.relative_to(skills).as_posix())]
 
 
 def description(text):
@@ -35,16 +77,9 @@ def measure():
     big_md = max(mds, key=lambda p: p.stat().st_size)
     refs = list(SKILLS.glob("*/references/*.md"))
     big_ref = max(refs, key=lambda p: p.stat().st_size)
-    files = [p for p in SKILLS.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    folder_kb = sum(p.stat().st_size for p in files) // 1024
-    try:
-        tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.split(b"\0")
-        repo_kb = sum((ROOT / t.decode()).stat().st_size for t in tracked if t and (ROOT / t.decode()).exists()) // 1024
-    except (OSError, subprocess.CalledProcessError):
-        repo_kb = folder_kb
     worst = max(descs, key=descs.get)
     return [(sum(descs.values()), ""), (descs[worst], worst), (big_md.stat().st_size // 4, big_md.parent.name),
-            (big_ref.stat().st_size // 4, big_ref.name), (folder_kb, ""), (repo_kb, "")]
+            (big_ref.stat().st_size // 4, big_ref.name), (readable_kb(SKILLS), "")]
 
 
 def main():
@@ -52,13 +87,14 @@ def main():
     for (label, g, y), (v, where) in zip(BUDGETS, measure()):
         status = "green" if v <= g else ("yellow" if v <= y else "red")
         rows.append({"measure": label, "value": v, "green": g, "yellow": y, "status": status, "worst": where})
+    rows += size_info_rows(ROOT, SKILLS)
     overall = "red" if any(r["status"] == "red" for r in rows) else (
         "yellow" if any(r["status"] == "yellow" for r in rows) else "green")
     if "--json" in sys.argv:
         print(json.dumps({"overall": overall, "rows": rows}, indent=2))
     else:
         for r in rows:
-            print("%-58s %6s  green<=%-5s yellow<=%-5s %-6s %s" % (
+            print("%-64s %6s  green<=%-5s yellow<=%-5s %-6s %s" % (
                 r["measure"], r["value"], r["green"], r["yellow"], r["status"], r["worst"]))
         print("budget: %s" % overall.upper())
     return 2 if overall == "red" else 0
