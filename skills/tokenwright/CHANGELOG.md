@@ -2,6 +2,10 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261204-2 · 2026-12-04 · Version 0.4.11: code-shape grep habit; `score` names it for whole reads of code
+- because: technique harvest (acs-lean-ctx, note). lean-ctx (https://github.com/yvgude/lean-ctx, Apache-2.0) ships an AST signature outline; a def/class grep gave the same 55 entries for 387 tokens against 14,668 for a whole read of tw.py (AST outline 673), so the habit is one grep line, not a subcommand. The score hint for whole reads of code files pointed at readwright, which reads documents.
+- files: SKILL.md, scripts/tw.py, versions, ../../tests/test_tw.py.
+
 ### C-20261204-1 · 2026-12-04 · Version 0.4.10: levers.md orders the API cost levers, one per round
 - because: technique harvest (as-cost-levers). The anthropics/skills claude-api cost guide (https://github.com/anthropics/skills/tree/6e83444/skills/claude-api, Apache-2.0) applies cost levers in a fixed order with the model swap last and one lever per measured round; written fresh. levers.md listed the levers but gave no order and no one-at-a-time rule.
 - files: references/levers.md, versions.

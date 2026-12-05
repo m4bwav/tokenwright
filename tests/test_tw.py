@@ -101,6 +101,10 @@ class Score(unittest.TestCase):
             big = [s for s in sinks if s[0] == "big-output"][0]
             self.assertEqual(big[1], tw.tokens(30000))
 
+    def test_whole_read_hint_names_grep_for_code(self):
+        self.assertIn("def|class", tw.whole_read_hint("src/app.py"))
+        self.assertIn("readwright", tw.whole_read_hint("docs/guide.md"))
+
     def test_carried_cost_counts_later_turns(self):
         with tempfile.TemporaryDirectory() as d:
             sinks, _, _ = tw.score(self.transcript(d))
