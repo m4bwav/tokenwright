@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261205-2 · 2026-12-05 · Budget counts only read text (0.4.13)
+- because: user request (yellow size rows came from scripts and content that never enter the model's context)
+- files: scripts/budget.py
+- The size budget counts only what an agent reads. The installed-folder KB row is now "readable markdown in skills/, KB" (.md and .txt under skills/, evals and fixtures excluded; green 250, yellow 400, 190 KB today). Raw installed size, tracked repository size and the largest file under skills/ are info rows: printed, never yellow, red only past an accident ceiling (installed 5 MB, repository 20 MB, any file under skills/ 1 MB). No skill content changed.
+
 ### C-20261205-1 · 2026-12-05 · Version 0.4.12: slimmer SKILL.md and install, eval cases at the repo root
 - because: size budget review (SKILL.md 2,060 tokens against 1,800 green, habits.md 2,810 against 2,500, installed folder 612 KB against 600).
 - files: SKILL.md (tw.py commands: one paragraph; the table moved to references/tw-commands.md), references/habits.md ("Reported in the field" to references/field-reports.md), references/levers.md ("API side" to references/api-levers.md), evals/cases and evals/fixtures (moved from skills/tokenwright/evals to the repo root; evals.json stays), scripts/ab_eval.py (copies the root evals into the stub), AGENTS.md.
