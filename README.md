@@ -23,7 +23,7 @@ The four families:
 
 ## tw.py
 
-Standard-library Python 3.9+, one file: `skills/tokenwright/scripts/tw.py`.
+New to this? Start with [Getting started](https://github.com/m4bwav/tokenwright/wiki/Getting-Started). Standard-library [Python 3.9+](https://github.com/m4bwav/tokenwright/wiki/Install-Python), one file: `skills/tokenwright/scripts/tw.py`.
 
 ```sh
 python tw.py changed src/app.py docs/plan.md   # before a re-read: "unchanged" or just the diff
