@@ -4,7 +4,7 @@ Question from the owner: a tool call ends the model's turn and the next turn re-
 
 ## The trade
 
-- Each turn re-sends the context as cache read (~0.1x input price). At 100k context, one extra turn costs about 10k input-equivalent tokens, plus latency.
+- Each turn re-sends the context as cache read: 0.1x input on most models, 0.05x on Opus 5.5, 0.025x on Fable 5.1 (pricing page, 2026-12-11). At 100k context an extra turn on Opus 5.5 costs about 5k input-equivalent tokens; a cache miss (TTL lapse) re-writes it at 1.25x, plus latency.
 - Reasoning in place of a tool costs output tokens (~5x input) and is less reliable for counting, sorting, arithmetic, diffing.
 - So: prefer tools over reasoning, prefer one compound call over several serial ones, and only take another turn when the next call depends on the last result.
 
@@ -26,3 +26,10 @@ Question from the owner: a tool call ends the model's turn and the next turn re-
 2. habits.md lacks "compute, don't think": count, sum, sort, diff and validate with a tool rather than in output tokens.
 3. habits.md lacks compound-tool forms: several edits in one edit call, one ToolSearch `select:` for all deferred tools, browser batch tools, a shell script over N single calls.
 4. Not worth a new habit: serial-pair waste is ~1% of turns; judge by `score` before adding text (habits.md is at its budget line).
+
+## Verified on the web (2026-12-11)
+
+- Owner's premise holds. Anthropic's programmatic tool calling (PTC) exists for exactly this: Claude writes code that calls tools inside code execution, so N tool calls cost one model round trip and only the filtered result enters context. Their example: 20 employee lookups go from 20 round trips to one. Third-party figures (24% fewer input tokens; ~37% on round-trip-heavy loops) are unverified against primary pages.
+- Claude Code has no PTC; the equivalent there is one shell call or one script doing many steps, which the transcripts show is already the norm (97% of Bash calls compound).
+- Counterweight: every tool definition sits in the prefix on every turn, so a "bigger tool" pays only if it replaces several calls; deferred tools (ToolSearch) keep unused definitions out.
+- Sources: https://platform.claude.com/docs/en/agents-and-tools/tool-use/programmatic-tool-calling, https://www.anthropic.com/engineering/advanced-tool-use, https://www.anthropic.com/engineering/code-execution-with-mcp, https://platform.claude.com/docs/en/about-claude/pricing
