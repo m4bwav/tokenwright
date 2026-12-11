@@ -171,6 +171,16 @@ class Score(unittest.TestCase):
             data = json.loads(run("score", str(self.transcript(d)), "--json"))
             self.assertIn("carried_cache_read_tokens", data)
 
+    def test_round_trips(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "rt.jsonl")
+            p.write_text("".join([use(1, "Read", {"file_path": "a"}), result(1, "x"),
+                                  use(2, "Grep", {"pattern": "b"}), result(2, "y"),
+                                  use(3, "Bash", {"command": "ls"}), result(3, "z")]))
+            rt = json.loads(run("score", str(p), "--json"))["round_trips"]
+            self.assertEqual((rt["tool_turns"], rt["serial_read_pairs"], rt["next_turn_context_tokens"]), (3, 1, 110))
+            self.assertIn("round trips: 3 tool turns, 100% single-call; 1 lone", run("score", str(p)))
+
     def test_cache_read_rates_named(self):
         with tempfile.TemporaryDirectory() as d:
             text = run("score", str(self.transcript(d)))

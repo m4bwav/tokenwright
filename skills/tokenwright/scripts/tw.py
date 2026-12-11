@@ -40,7 +40,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.13"
+VERSION = "0.4.14"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -434,6 +434,36 @@ def cache_busts(path):
     return busts
 
 
+READ_ONLY_TOOLS = {"Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch", "LS", "NotebookRead"}
+
+
+def turn_economics(path):
+    """Round trips: tool turns, single-call share, back-to-back lone read-only calls that one turn could
+    have batched, and what one more turn re-sends now (the last request's context)."""
+    turns, last_sent = [], 0
+    for kind, d in load_events(path):
+        if kind == "usage":
+            turns.append([])
+            last_sent = sum(int(d.get(k) or 0) for k in
+                            ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+        elif kind == "use" and turns:
+            turns[-1].append(d["name"])
+    tool_turns = [t for t in turns if t]
+    if not tool_turns:
+        return None
+    single = sum(1 for t in tool_turns if len(t) == 1)
+    serial = sum(1 for x, y in zip(tool_turns, tool_turns[1:])
+                 if len(x) == len(y) == 1 and x[0] in READ_ONLY_TOOLS and y[0] in READ_ONLY_TOOLS)
+    return {"tool_turns": len(tool_turns), "single_call_pct": round(100.0 * single / len(tool_turns), 1),
+            "serial_read_pairs": serial, "next_turn_context_tokens": last_sent}
+
+
+def turn_line(t):
+    return ("round trips: %d tool turns, %.0f%% single-call; %d lone read-only calls right after another "
+            "(batch them); one more turn re-sends ~%d context tokens" % (
+                t["tool_turns"], t["single_call_pct"], t["serial_read_pairs"], t["next_turn_context_tokens"]))
+
+
 def cache_line(usage):
     sent = usage["input_tokens"] + usage["cache_read_input_tokens"] + usage["cache_creation_input_tokens"]
     if not sent:
@@ -499,8 +529,9 @@ def cmd_score(a):
     if a.window:
         ctx["window"] = a.window
         ctx["context_tokens_at_window"] = window_replay(sizes, a.window)
+    rt = turn_economics(path)
     if a.json:
-        out(json.dumps({"transcript": str(path), "tool_calls": n, **ctx, "waste_per_100_calls": _rate(total_waste, n + (sub["tool_calls"] if sub else 0)), "usage": usage, "waste_by_kind": by_kind,
+        out(json.dumps({"transcript": str(path), "tool_calls": n, **ctx, **({"round_trips": rt} if rt else {}), "waste_per_100_calls": _rate(total_waste, n + (sub["tool_calls"] if sub else 0)), "usage": usage, "waste_by_kind": by_kind,
                         **({"subagents": sub} if sub else {}),
                         "carried_cache_read_tokens": carried,
                         "sinks": [dict(zip(("kind", "tokens", "call", "what", "fix", "carried"), s)) for s in
@@ -515,6 +546,8 @@ def cmd_score(a):
             usage["cache_creation_input_tokens"], usage["output_tokens"]))
     if usage and cache_line(usage):
         out(cache_line(usage))
+    if rt:
+        out(turn_line(rt))
     if sizes:
         out("context sent %d tokens; %.0f%% of it in requests above %dK context" % (
             ctx["context_tokens"], ctx["long_context_share_pct"], LONG_CONTEXT // 1000))
