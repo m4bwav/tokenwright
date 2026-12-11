@@ -11,6 +11,11 @@ Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead 
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261211-1 · 2026-12-11 · Version 0.4.15: `parked find` ranks parked skills for a task
+- because: harvest fa-omega-mcp-router (an Apache-2.0 agent framework routes 400 connectors to the prompt with a BM25 tool router). Our parked index is about 38,000 characters and the startup block told agents to read it whole when no active skill fit.
+- files: scripts/tidy.py (parked_find, cmd_parked find, render_index block text), SKILL.md (parking line), ../../tests/test_tidy.py (TestParkedFind), versions.
+- Measured on the owner's 120-line index: tuning set 8 of 10 tasks with the right skill in the top 3; first held-out set exposed two bugs (lines marked (unpark) were skipped, plurals did not match), fixed; second held-out set 6 of 8. A hit costs three lines instead of the whole index; a miss says to read the index.
+
 ### C-20261127-1 · 2026-11-27 · Version 0.4.3: parked plugin entries follow plugin updates
 - because: user report (a parked plugin's index pointed at a cache folder two versions old, so a parked read loaded old instructions); 79 of the owner's parked plugin entries were stale.
 - files: scripts/tidy.py (claude_plugin_roots include_disabled, refresh_plugin_paths, reindex, parked_doctor), tests/test_tidy.py.

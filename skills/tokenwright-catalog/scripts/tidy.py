@@ -36,7 +36,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.14"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.15"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -967,7 +967,7 @@ def render_index(m, tidy_cmd, inline_max=40):
         block = full
     else:
         summary = ["### %s (%d): %s" % (g, len(groups[g]), ", ".join("`%s`" % e["name"] for e in groups[g][:8])) for g in sorted(groups)]
-        block = NL.join(head[:2] + [head[2] + " The full index with every line and path is `%s`; read it when no active skill fits." % "{INDEX}", ""] + summary) + NL
+        block = NL.join(head[:2] + [head[2] + " The full index with every line and path is `%s`; when no active skill fits, run `%s parked find <task words>` for the three best lines, and read the index only if none fits." % ("{INDEX}", tidy_cmd), ""] + summary) + NL
     big = [g for g in groups if len(groups[g]) > 8]
     return full, block, big
 
@@ -1136,6 +1136,51 @@ def cmd_unpark(a):
     return 0
 
 
+# parked find: BM25 over PARKED.md lines, so an agent opens one line instead of the whole index.
+# Idea from a harvest of an open-source agent framework's BM25 tool router; written fresh.
+FIND_STOP = set("a an and are as at be by for from in into is it its of on or the this to use used when whenever with without not your you any".split())
+
+
+def _find_tokens(text):
+    words = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 1 and w not in FIND_STOP]
+    return [w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w for w in words]
+
+
+def parked_find(index_path, query, top=3):
+    """Rank PARKED.md skill lines for a task with BM25; returns [(score, id, line)]."""
+    import math
+    docs = []
+    with open(index_path, encoding="utf-8") as fh:
+        for line in fh:
+            mm = re.match(r"- `([^`]+)`(?: [(]unpark[)])?:\s*(.*)", line.strip())
+            if mm:
+                head = mm.group(1).replace(":", " ").replace("-", " ")
+                docs.append((mm.group(1), line.strip(), _find_tokens(head + " " + mm.group(2))))
+    if not docs:
+        return []
+    n = len(docs)
+    avg = sum(len(d[2]) for d in docs) / n
+    df = {}
+    for d in docs:
+        for w in set(d[2]):
+            df[w] = df.get(w, 0) + 1
+    q = _find_tokens(query)
+    res = []
+    for sid, line, toks in docs:
+        tf = {}
+        for w in toks:
+            tf[w] = tf.get(w, 0) + 1
+        sc = 0.0
+        for w in q:
+            if w in tf:
+                idf = math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5))
+                sc += idf * tf[w] * 2.2 / (tf[w] + 1.2 * (0.25 + 0.75 * len(toks) / avg))
+        if sc > 0:
+            res.append((round(sc, 2), sid, line))
+    res.sort(key=lambda r: -r[0])
+    return res[:top]
+
+
 def cmd_parked(a):
     project = a.project or os.getcwd()
     m = load_manifest(a.scope, project)
@@ -1156,6 +1201,14 @@ def cmd_parked(a):
             print("refused: %s" % ex)
             return 1
         print("%s aliases: %s (unpark recreates them as links to %s)" % (e["name"], ", ".join(e["aliases"]), e["origin"]))
+    elif a.action == "find":
+        idx = os.path.join(park_dir(a.scope, project), "PARKED.md")
+        if not a.args or not os.path.isfile(idx):
+            print("usage: parked find TASK WORDS (needs a parked index: %s)" % idx)
+            return 2
+        hits = parked_find(idx, " ".join(a.args), a.top)
+        out([{"score": h[0], "id": h[1], "line": h[2]} for h in hits], a.json,
+            ["%5.2f  %s" % (h[0], h[2]) for h in hits] or ["no parked skill matches; read %s" % idx])
     elif a.action == "suggest":
         c = usage(a.days)
         sk = [s for s in listed(scan("claude", project)) if c.get(s["name"], 0) == 0 and s["name"] not in m]
@@ -1858,9 +1911,10 @@ def main(argv=None):
     p.add_argument("name")
     p.add_argument("--scope", default="user", choices=["user", "project"])
     p.set_defaults(fn=cmd_unpark)
-    p = common(sp.add_parser("parked", help="the parking lot: list | index | doctor | suggest | alias NAME PATH"))
-    p.add_argument("action", nargs="?", default="list", choices=["list", "index", "doctor", "suggest", "alias"])
-    p.add_argument("args", nargs="*", help="alias: NAME PATH, a link unpark should recreate")
+    p = common(sp.add_parser("parked", help="the parking lot: list | index | doctor | suggest | alias NAME PATH | find TASK"))
+    p.add_argument("action", nargs="?", default="list", choices=["list", "index", "doctor", "suggest", "alias", "find"])
+    p.add_argument("args", nargs="*", help="alias: NAME PATH, a link unpark should recreate; find: task words")
+    p.add_argument("--top", type=int, default=3, help="find: lines to print")
     p.add_argument("--scope", default="user", choices=["user", "project"])
     p.add_argument("--days", type=int, default=30)
     p.set_defaults(fn=cmd_parked)
