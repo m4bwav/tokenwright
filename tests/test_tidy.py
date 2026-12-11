@@ -419,6 +419,25 @@ class TestBody(Base):
         self.assertIn("scripts/call.py", rules["ST025"])
 
 
+class TestParkedFind(unittest.TestCase):
+    def test_bm25_ranks_matching_line_first_and_skips_unrelated(self):
+        d = tempfile.mkdtemp()
+        idx = os.path.join(d, "PARKED.md")
+        with open(idx, "w", encoding="utf-8") as fh:
+            fh.write("## Parked skills\n\n### a\n"
+                     "- `pixel-make`: Turn renders into pixel art sprite sheets. `x/SKILL.md`\n"
+                     "- `trip-plan`: Plan a family trip and packing list. `y/SKILL.md`\n"
+                     "- `net-worth`: Track money records and net worth. `z/SKILL.md`\n"
+                     "- `scam-check` (unpark): Judge whether a message is a scam. `s/SKILL.md`\n")
+        self.assertEqual(tidy.parked_find(idx, "is this a scam")[0][1], "scam-check")
+        self.assertEqual(tidy.parked_find(idx, "sprites")[0][1], "pixel-make")
+        hits = tidy.parked_find(idx, "make a pixel sprite sheet")
+        self.assertEqual(hits[0][1], "pixel-make")
+        self.assertEqual(tidy.parked_find(idx, "plan the trip")[0][1], "trip-plan")
+        self.assertEqual(tidy.parked_find(idx, "quantum chromodynamics"), [])
+        self.assertEqual(len(tidy.parked_find(idx, "plan pixel money", top=2)), 2)
+
+
 class TestParking(Base):
     def cfg(self, name):
         return os.path.join(self.home, ".claude", name)
