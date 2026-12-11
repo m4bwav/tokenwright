@@ -3,6 +3,8 @@
 
 Standard library only (Python 3.8+), Windows, macOS and Linux. Every rule and number cites its evidence in
 ../references/rules.md and ../RESEARCH.md. Commands:
+`parked find` (BM25 ranking of the parked index) was written fresh after harvest fa-omega-mcp-router of
+https://github.com/future-agi/omega (Apache-2.0); no code copied.
 
   python tidy.py scan      [--agent A] [--project P] [--json]         the catalog the agent loads, with cost
   python tidy.py lint      [SKILL_DIR ...] [--agent A] [--json]       rule check of descriptions (all when none given)
