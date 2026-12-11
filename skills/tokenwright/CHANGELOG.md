@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261211-1 · 2026-12-11 · Round-trip line in score; compound-call and compute habits (0.4.14)
+- because: user request (tool calls end the turn and re-send the context; one compound call or a tool beats N calls or hand reasoning), research note ai-docs/research/2026-12-11-tool-call-round-trips.md
+- files: scripts/tw.py, references/habits.md, tests
+- `tw.py score` prints "round trips": tool turns, single-call share, back-to-back lone read-only calls (batchable), and the context one more turn re-sends (`round_trips` in --json). habits.md gains "One compound call, not N" and "Compute, don't think".
+
 ### C-20261205-2 · 2026-12-05 · Budget counts only read text (0.4.13)
 - because: user request (yellow size rows came from scripts and content that never enter the model's context)
 - files: scripts/budget.py
