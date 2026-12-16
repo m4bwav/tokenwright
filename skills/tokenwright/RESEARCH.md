@@ -15,6 +15,14 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261216-4 · practice · magnitude 0.1
+
+Long inputs read from files (arXiv:2611.05306, read 2026-12-16; harvest paper 2611.05306). On long-input tasks, giving the agent the input as files it reads by range beat pasting the whole input into the prompt by up to about 40 points. This backs the range-read habit on accuracy, not only on cost. Full benchmark runs on frontier APIs; not reproduced here.
+
+### R-20261216-3 · practice · magnitude 0.1
+
+Harness cost levers (arXiv:2611.12122, read 2026-12-16; harvest paper 2611.12122). Compaction or a fresh session pays only when the tokens it removes times the turns still to come exceed the cost of rewriting the context, so do it early in a long task, not near the end. A "batch your calls" prompt cut turns by 19% yet raised cost 2% on a small model, so batching stays a report line, not a nudge. An index of files and symbols cut one retrieval task's cost 32% but was ignored on known repositories: it helps on opaque, deep trees only. Idea, not built: `crush` could drop repeated output across calls (such as the same test log) if a measured session shows it.
+
 ### R-20261216-2 · practice · magnitude 0.1
 
 Model-driven context management (arXiv:2611.34147, CC BY 4.0, read 2026-12-16; harvest paper 2611.34147). The authors compare a harness that summarises at 80% of budget with one where the model collapses ranges of its own history into archived, tagged summaries it can reopen, given a usage meter, a hint to consider compacting near 85% and a pressure warning. On an office QA set at a 32K budget one model rose from 21% to 56%; another used 41% fewer input tokens at a similar score. Gains shrink as the budget grows. Two points matter for this plugin. Claude Opus 5.5 used the collapse tool in about 4% of tasks and, under pressure, wrapped up instead of compacting; without the timing hint it compacted early (median 16% of budget). And archives must stay retrievable: the heaviest user reopened archived content after 19% of compactions. Small benchmarks, no significance tests, the authors' own harness. Not added as a habit: Claude Code gives the model no collapse tool. It supports the existing advice to compact at a finished step and keep the full record on disk (HANDOFF, logs) rather than only in a summary.

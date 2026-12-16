@@ -2,6 +2,10 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261216-2 · 2026-12-16 · Two research notes (0.4.17)
+- because: harvest papers 2611.12122 and 2611.05306.
+- files: RESEARCH.md (R-20261216-3, R-20261216-4). No habit or script changed; the release carries tokenwright-catalog's conflicts change.
+
 ### C-20261216-1 · 2026-12-16 · Quiet Read nudge (0.4.16)
 - because: R-20261216-1 (arXiv:2612.02442: runtime reminders cost turns without changing a correct decision)
 - files: scripts/tw.py, SKILL.md, tests

@@ -11,6 +11,11 @@ Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead 
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261216-1 · 2026-12-16 · Version 0.4.17: conflicts names the newer side and cross-plugin name heads
+- because: harvest paper 2611.00544 (Skill++): a newly added near-duplicate skill takes routing from the established one, and rewriting the newcomer's description repairs it.
+- files: scripts/tidy.py (skill_born, name_head_notes, cmd_conflicts, conflicts --heads), SKILL.md (Step 1 conflicts line, Step 2 item 4), ../../tests/test_tidy.py (test_conflicts_mark_newer_side_and_cross_plugin_name_heads), versions.
+- Each pair gets `newer` and `newer_by` (git first commit of SKILL.md, else mtime); a tie leaves `newer` empty. A note lists skills in different plugins whose names share a first word. Measured: installed catalog 1 pair, 0 with a newer marker before, 1 after (by mtime), 0 name-head notes; held-out evergreen and everlast source skills at threshold 0.25, 2 pairs, 0 before, 1 after (by git; the other pair was added in the same commit).
+
 ### C-20261211-1 · 2026-12-11 · Version 0.4.15: `parked find` ranks parked skills for a task
 - because: harvest fa-omega-mcp-router (an Apache-2.0 agent framework routes 400 connectors to the prompt with a BM25 tool router). Our parked index is about 38,000 characters and the startup block told agents to read it whole when no active skill fit.
 - files: scripts/tidy.py (parked_find, cmd_parked find, render_index block text), SKILL.md (parking line), ../../tests/test_tidy.py (TestParkedFind), versions.

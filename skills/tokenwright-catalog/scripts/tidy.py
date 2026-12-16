@@ -38,7 +38,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.16"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.17"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -1586,6 +1586,56 @@ def boundary_clause(sk, a_id, b_id):
     return "To %s%s, use %s." % (job[:1].lower(), job[1:], b["name"])
 
 
+
+# harvestwright: 2611.00544 https://arxiv.org/abs/2611.00544 tier A 2026-12-16
+# Skill++ found a newly added near-duplicate skill steals routing from the established one, and that
+# rewriting the newcomer's description (not the incumbent's) repairs it. conflicts names the newer side.
+_BORN = {}
+
+
+def skill_born(path):
+    """(epoch seconds, source) for when a skill first appeared: the first git commit that added its SKILL.md,
+    else the file's modification time (installed plugin copies are usually not in git)."""
+    if path in _BORN:
+        return _BORN[path]
+    import subprocess
+    res = None
+    d = os.path.dirname(os.path.abspath(path))
+    try:
+        r = subprocess.run(["git", "-C", d, "log", "--diff-filter=A", "--follow", "--format=%ct", "--", os.path.basename(path)],
+                           capture_output=True, text=True, timeout=20)
+        ts = [int(x) for x in r.stdout.split() if x.isdigit()]
+        if r.returncode == 0 and ts:
+            res = (ts[-1], "git")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if res is None:
+        try:
+            res = (int(os.path.getmtime(path)), "mtime")
+        except OSError:
+            res = (0, "unknown")
+    _BORN[path] = res
+    return res
+
+
+def name_head(name):
+    return re.split(r"[-_:.\s]", (name or "").lower(), maxsplit=1)[0]
+
+
+def name_head_notes(sk):
+    """Skills in different plugins whose names share a first word (inside one plugin the shared prefix is deliberate)."""
+    by = {}
+    for s in sk:
+        h = name_head(s["name"])
+        if len(h) >= 3:
+            by.setdefault(h, []).append(s)
+    notes = []
+    for h, group in sorted(by.items()):
+        if len({s.get("plugin") or "" for s in group}) > 1:
+            notes.append({"head": h, "skills": sorted(s["id"] for s in group)})
+    return notes
+
+
 def cmd_conflicts(a):
     sk = listed(_catalog(a))
     ps = pairs(sk, a.threshold)
@@ -1597,13 +1647,22 @@ def cmd_conflicts(a):
         p["shared_triggers"] = shared_trig
         p["suggest_a"] = boundary_clause(sk, p["a"], p["b"])
         p["suggest_b"] = boundary_clause(sk, p["b"], p["a"])
+        ba = skill_born(next(s for s in sk if s["id"] == p["a"])["path"])
+        bb = skill_born(next(s for s in sk if s["id"] == p["b"])["path"])
+        p["newer"] = None if ba[0] == bb[0] else (p["a"] if ba[0] > bb[0] else p["b"])
+        p["newer_by"] = ba[1] if ba[1] == bb[1] else "%s/%s" % (ba[1], bb[1])
         lines.append("%.2f %s ~ %s%s" % (p["score"], p["a"], p["b"], "  NEAR-DUPLICATE" if p["score"] >= 0.65 else ""))
+        if p["newer"]:
+            lines.append("     newer: %s (by %s); rewrite its description, keep the older one stable" % (p["newer"], p["newer_by"]))
         lines.append("     shared words: %s" % ", ".join(p["shared_terms"]))
         if shared_trig:
             lines.append("     same trigger phrase in both: %s" % "; ".join(shared_trig))
         lines.append("     boundary for %s: %s" % (p["a"], p["suggest_a"]))
         lines.append("     boundary for %s: %s" % (p["b"], p["suggest_b"]))
-    out(ps, a.json, lines)
+    heads = name_head_notes(sk)
+    for n in heads:
+        lines.append("note: names share the first word '%s' across plugins: %s" % (n["head"], ", ".join(n["skills"])))
+    out({"pairs": ps, "name_heads": heads} if a.heads else ps, a.json, lines)
     return 0
 
 
@@ -1879,7 +1938,9 @@ def main(argv=None):
     p.add_argument("skills", nargs="*")
     p.add_argument("--min", default="warn", choices=["info", "warn", "error"])
     p.set_defaults(fn=cmd_lint)
-    common(sp.add_parser("conflicts", help="similar pairs with shared words and a boundary clause")).set_defaults(fn=cmd_conflicts)
+    pc = common(sp.add_parser("conflicts", help="similar pairs with shared words, the newer side and a boundary clause"))
+    pc.add_argument("--heads", action="store_true", help="with --json, return {pairs, name_heads}")
+    pc.set_defaults(fn=cmd_conflicts)
     p = common(sp.add_parser("triggers", help="trigger phrases and key terms of one skill"))
     p.add_argument("skill")
     p.set_defaults(fn=cmd_triggers)
