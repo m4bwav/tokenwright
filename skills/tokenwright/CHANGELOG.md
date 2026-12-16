@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261216-1 · 2026-12-16 · Quiet Read nudge (0.4.16)
+- because: R-20261216-1 (arXiv:2612.02442: runtime reminders cost turns without changing a correct decision)
+- files: scripts/tw.py, SKILL.md, tests
+- `tw.py hook pre` says nothing on a Read that passes offset, limit or `allow_large`, and warns once per file per session (state beside the meter, keyed by session and agent id). `block` mode still denies every whole read of a large file. RESEARCH also gains R-20261216-2 (arXiv:2611.34147, model-driven compaction).
+
 ### C-20261211-1 · 2026-12-11 · Round-trip line in score; compound-call and compute habits (0.4.14)
 - because: user request (tool calls end the turn and re-send the context; one compound call or a tool beats N calls or hand reasoning), research note ai-docs/research/2026-12-11-tool-call-round-trips.md
 - files: scripts/tw.py, references/habits.md, tests

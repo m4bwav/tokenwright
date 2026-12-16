@@ -23,6 +23,7 @@ Token counts are estimates (about 4 characters per token for English and code). 
 """
 # harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
 # harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
+# harvestwright: paper 2612.02442 https://arxiv.org/abs/2612.02442 tier - 2026-12-16 (quiet read nudge)
 # harvestwright: alla-toon https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/toonify_token_optimization adopt-partly - 2026-12-03
 
 import os
@@ -40,7 +41,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.15"
+VERSION = "0.4.16"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -770,7 +771,8 @@ def cmd_hook(a):
         return 0
     name, inp = ev.get("tool_name", ""), ev.get("tool_input") or {}
     msg = None
-    if a.when == "pre" and name == "Read" and not inp.get("offset") and not inp.get("limit"):
+    # A ranged or allow_large read is a choice the agent already made: say nothing (arXiv:2612.02442).
+    if a.when == "pre" and name == "Read" and not (inp.get("offset") or inp.get("limit") or inp.get("allow_large")):
         fp = inp.get("file_path", "")
         try:
             size = os.path.getsize(fp)
@@ -788,6 +790,8 @@ def cmd_hook(a):
                 json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                   "permissionDecisionReason": msg}}, sys.stdout)
                 return 0
+        if msg and not nudge_once(ev, fp):
+            msg = None      # warned about this file already this session: a reminder repeats, it does not inform
     elif a.when == "post":
         resp = ev.get("tool_response")
         size = len(json.dumps(resp)) if resp is not None else 0
@@ -810,6 +814,29 @@ def cmd_hook(a):
         json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse" if a.when == "pre" else "PostToolUse",
                                           "additionalContext": msg}}, sys.stdout)
     return 0
+
+
+def nudge_once(ev, fp):
+    """True the first time a file is nudged in a session (per subagent); without a session id, always True."""
+    session = ev.get("session_id")
+    if not session:
+        return True
+    key = "%s.%s.nudged" % (session, ev.get("agent_id") or "main")
+    f = _meter_file(key)
+    try:
+        seen = set(json.loads(f.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        seen = set()
+    fp = os.path.normcase(os.path.abspath(str(fp)))
+    if fp in seen:
+        return False
+    seen.add(fp)
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(sorted(seen)), encoding="utf-8")
+    except OSError:
+        pass
+    return True
 
 
 def _meter_file(session):
