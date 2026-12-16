@@ -11,6 +11,10 @@ Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead 
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261216-3 · 2026-12-16 · Version 0.4.18: no newer marker across mixed date sources
+- because: the harvest's independent check of 2611.00544 found that a pair with one skill dated by git and one by file time compared a commit date with an install time, so a fresh copy of an old skill always looked newer.
+- files: scripts/tidy.py (cmd_conflicts), ../../tests/test_tidy.py. `newer` is now None when the two dates come from different sources; `newer_by` still names both.
+
 ### C-20261216-1 · 2026-12-16 · Version 0.4.17: conflicts names the newer side and cross-plugin name heads
 - because: harvest paper 2611.00544 (Skill++): a newly added near-duplicate skill takes routing from the established one, and rewriting the newcomer's description repairs it.
 - files: scripts/tidy.py (skill_born, name_head_notes, cmd_conflicts, conflicts --heads), SKILL.md (Step 1 conflicts line, Step 2 item 4), ../../tests/test_tidy.py (test_conflicts_mark_newer_side_and_cross_plugin_name_heads), versions.

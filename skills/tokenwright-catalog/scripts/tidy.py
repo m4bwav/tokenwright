@@ -38,7 +38,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.17"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.18"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -1649,7 +1649,8 @@ def cmd_conflicts(a):
         p["suggest_b"] = boundary_clause(sk, p["b"], p["a"])
         ba = skill_born(next(s for s in sk if s["id"] == p["a"])["path"])
         bb = skill_born(next(s for s in sk if s["id"] == p["b"])["path"])
-        p["newer"] = None if ba[0] == bb[0] else (p["a"] if ba[0] > bb[0] else p["b"])
+        # A commit date and a file time are not comparable (a fresh install of an old skill looks new).
+        p["newer"] = None if ba[0] == bb[0] or ba[1] != bb[1] else (p["a"] if ba[0] > bb[0] else p["b"])
         p["newer_by"] = ba[1] if ba[1] == bb[1] else "%s/%s" % (ba[1], bb[1])
         lines.append("%.2f %s ~ %s%s" % (p["score"], p["a"], p["b"], "  NEAR-DUPLICATE" if p["score"] >= 0.65 else ""))
         if p["newer"]:

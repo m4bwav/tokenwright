@@ -163,6 +163,15 @@ class TestConflictsAndRewrite(Base):
         self.assertEqual(r["pairs"][0]["newer_by"], "mtime")
         rc, text = run("conflicts", "--project", self.proj)
         self.assertIn("newer: radar-sweep (by mtime)", text)
+        # mixed sources (git date vs file time) are not compared
+        real = tidy.skill_born
+        tidy.skill_born = lambda path: (1_800_000_000, "git") if "radar" in path else (1_600_000_000, "mtime")
+        try:
+            r = json.loads(run("conflicts", "--project", self.proj, "--json", "--heads")[1])
+        finally:
+            tidy.skill_born = real
+        self.assertIsNone(r["pairs"][0]["newer"])
+        self.assertIn(r["pairs"][0]["newer_by"], ("git/mtime", "mtime/git"))
         sk = [{"id": "a:paper-writer", "name": "paper-writer", "plugin": "a"},
               {"id": "b:paper-reader", "name": "paper-reader", "plugin": "b"},
               {"id": "c:tidy-x", "name": "tidy-x", "plugin": "c"},
