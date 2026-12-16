@@ -150,6 +150,25 @@ class TestConflictsAndRewrite(Base):
         self.assertTrue(ps[0]["suggest_a"].startswith("To collect articles from news feeds"))
         self.assertTrue(ps[0]["suggest_a"].endswith("use radar-sweep."))
 
+    def test_conflicts_mark_newer_side_and_cross_plugin_name_heads(self):
+        # harvestwright: 2611.00544 https://arxiv.org/abs/2611.00544 tier A 2026-12-16
+        old = skill(self.user, "feed-scan", FEED)
+        new = skill(self.user, "radar-sweep", FEED + " Daily.")
+        os.utime(old, (1_600_000_000, 1_600_000_000))
+        os.utime(new, (1_700_000_000, 1_700_000_000))
+        tidy._BORN.clear()
+        rc, text = run("conflicts", "--project", self.proj, "--json", "--heads")
+        r = json.loads(text)
+        self.assertEqual(r["pairs"][0]["newer"], "radar-sweep")
+        self.assertEqual(r["pairs"][0]["newer_by"], "mtime")
+        rc, text = run("conflicts", "--project", self.proj)
+        self.assertIn("newer: radar-sweep (by mtime)", text)
+        sk = [{"id": "a:paper-writer", "name": "paper-writer", "plugin": "a"},
+              {"id": "b:paper-reader", "name": "paper-reader", "plugin": "b"},
+              {"id": "c:tidy-x", "name": "tidy-x", "plugin": "c"},
+              {"id": "c:tidy-y", "name": "tidy-y", "plugin": "c"}]
+        self.assertEqual(tidy.name_head_notes(sk), [{"head": "paper", "skills": ["a:paper-writer", "b:paper-reader"]}])
+
     def test_check_flags_lost_triggers_and_apply_writes_with_backup(self):
         p = skill(self.user, "feed-scan", FEED)
         skill(self.user, "radar-sweep", FEED + " Daily.")
