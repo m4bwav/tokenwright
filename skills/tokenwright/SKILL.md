@@ -68,6 +68,8 @@ See [references/levers.md](references/levers.md): prompt cache and its TTL, `/co
 
 `hooks/hooks.json` warns on a whole read of a large file and on very large tool output, and keeps a session meter that speaks once per ~43k tokens (about 100k characters) of tool output. They do nothing until `TOKENWRIGHT_HOOKS=warn` (or `block`, which denies whole reads of large files) is set in the environment.
 
+Hooks report, they do not prescribe: one nudge per file per session, none on a read that already passes offset/limit or `allow_large` (Freehand, arXiv:2612.02442).
+
 ## Neighbours
 
 tokenwright-catalog (formerly skill-tidy) lints, de-conflicts and parks the skill catalog (`tw.py catalog`); context-health watches a session's context; local-delegate sends mechanical reads to a local model; readwright reads documents by outline; evergreen-wrapup calls `tw.py score` for its token sinks. Link to them, don't copy them.

@@ -15,6 +15,14 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261216-2 · practice · magnitude 0.1
+
+Model-driven context management (arXiv:2611.34147, CC BY 4.0, read 2026-12-16; harvest paper 2611.34147). The authors compare a harness that summarises at 80% of budget with one where the model collapses ranges of its own history into archived, tagged summaries it can reopen, given a usage meter, a hint to consider compacting near 85% and a pressure warning. On an office QA set at a 32K budget one model rose from 21% to 56%; another used 41% fewer input tokens at a similar score. Gains shrink as the budget grows. Two points matter for this plugin. Claude Opus 5.5 used the collapse tool in about 4% of tasks and, under pressure, wrapped up instead of compacting; without the timing hint it compacted early (median 16% of budget). And archives must stay retrievable: the heaviest user reopened archived content after 19% of compactions. Small benchmarks, no significance tests, the authors' own harness. Not added as a habit: Claude Code gives the model no collapse tool. It supports the existing advice to compact at a finished step and keep the full record on disk (HANDOFF, logs) rather than only in a summary.
+
+### R-20261216-1 · practice · magnitude 0.2
+
+Freehand harness (arXiv:2612.02442, read 2026-12-16; harvest paper 2612.02442). The authors report that for frontier models a harness that prescribes less (short descriptive prompt, one shell tool, self-edited history, a one-line meter of context and cost) beats first-party harnesses on 11 settings, at about half the cost; runtime reminders injected by a harness roughly double turns at matched command counts (observational). Lower-tier models still do better with the first-party harness. Changed here: the Read pre-hook stays silent on a ranged or `allow_large` read and nudges once per file per session. A replay of synthetic hook calls went from 7 nudges to 3 on a 10-read tuning sequence and from 8 to 4 on a 12-read held-out one (C-20261216-1).
+
 ### R-20261207-1 · practice · magnitude 0.2
 
 Checked NVlabs/SoL-Pi (https://github.com/NVlabs/SoL-Pi, MIT, commit 097fad0, and its project page https://nvlabs.github.io/SoL-Pi/, read 2026-12-07; harvest solpi-research-loop): four token-saving mechanisms for the Pi coding harness, kept from 152 ideas by a search loop. Nothing of theirs was run here, so their figures are the source's claims. Its gate matches this plugin's premise: a saving counts only when every capability measure stays inside a tolerance set beforehand. The gate ran per mechanism, and the source says the four together keep about 94% of the baseline score, so small allowed losses add up.

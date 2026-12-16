@@ -495,6 +495,38 @@ def _webp(kind, w, h):
     return b"RIFF" + (4 + len(chunk)).to_bytes(4, "little") + b"WEBP" + chunk
 
 
+class QuietReadNudge(unittest.TestCase):
+    """arXiv:2612.02442: no nudge on a deliberate read, at most one per file per session."""
+    def _pre(self, inp, session="s1", agent=None):
+        ev = {"tool_name": "Read", "tool_input": inp, "session_id": session}
+        if agent:
+            ev["agent_id"] = agent
+        sys.stdin = io.StringIO(json.dumps(ev))
+        return run("hook", "pre")
+
+    def test_once_per_file_and_silent_on_choices(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["TOKENWRIGHT_HOOKS"] = "warn"
+            os.environ["TOKENWRIGHT_METER_DIR"] = d
+            try:
+                f, g = Path(d, "big.txt"), Path(d, "big2.txt")
+                f.write_text("x" * 100000)
+                g.write_text("x" * 100000)
+                self.assertIn("tokenwright", self._pre({"file_path": str(f)}))
+                self.assertEqual(self._pre({"file_path": str(f)}), "")
+                self.assertEqual(self._pre({"file_path": str(g), "allow_large": True}), "")
+                self.assertEqual(self._pre({"file_path": str(g), "offset": 10, "limit": 20}), "")
+                self.assertIn("tokenwright", self._pre({"file_path": str(g)}))
+                self.assertIn("tokenwright", self._pre({"file_path": str(f)}, session="s2"))
+                self.assertIn("tokenwright", self._pre({"file_path": str(f)}, agent="a1"))
+                os.environ["TOKENWRIGHT_HOOKS"] = "block"
+                out = json.loads(self._pre({"file_path": str(f)}))
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+            finally:
+                os.environ.pop("TOKENWRIGHT_HOOKS", None)
+                os.environ.pop("TOKENWRIGHT_METER_DIR", None)
+
+
 class Images(unittest.TestCase):
     def _pre(self, path, mode="warn"):
         os.environ["TOKENWRIGHT_HOOKS"] = mode
