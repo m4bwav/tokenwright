@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # changed: harvestwright: 2608.12610 https://arxiv.org/abs/2608.12610 tier - 2026-12-16 (ST026 bid)
+# changed: harvestwright: 2607.09197 https://arxiv.org/abs/2607.09197 tier - 2026-12-17 (conflicts --stability)
 """tidy.py (tokenwright-catalog, formerly skill-tidy): keep an agent's skill catalog cheap and unambiguous.
 
 Standard library only (Python 3.8+), Windows, macOS and Linux. Every rule and number cites its evidence in
