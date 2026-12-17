@@ -82,3 +82,8 @@ An independent test reported "caveman" style output compression saving about 8.5
 - Read shows only about the first 37k characters of a very long one-line tool result (community report): a huge one-line JSON may not reach the model whole.
 - 2.1.321: background command output over 1,000 characters reaches the model as its start and end only.
 - A session that feels expensive: read the cache line in `/usage`, or `cache_creation_input_tokens` in `tw.py score --json`.
+
+## Volatile text and tokens per task (arXiv 2607.06906)
+
+- Keep changing text out of the early context: a hook or startup file that prints a time, a count that moves or a directory listing at session start breaks the cached prefix on every change. Put it in a late reminder or drop it.
+- Compare skill or harness versions on tokens per completed task, not quality alone; more tokens at flat quality is token maxing. `tw.py score` gives the tokens, the version's evals give the completions.

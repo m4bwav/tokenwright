@@ -15,6 +15,10 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261217-11 · practice · magnitude 0.1
+
+The Harness Effect (arXiv:2607.06906, read 2026-12-17; harvest paper 2607.06906; harvestwright: 2607.06906 https://arxiv.org/abs/2607.06906 tier - 2026-12-17). Same six models, only the orchestration layer swapped: cost per task fell 41%, wall-clock 44%, tokens 38%, quality at parity on 22 tasks (vendor's own harness, one bundled run, no per-lever ablation). Two habits kept: volatile text (a clock, a changing count, a listing) injected early by hooks or startup files breaks the cached prefix for everything after it, and the overhead share is largest on cheap models; and track tokens per completed task across versions, since rising tokens with flat quality is token maxing. Landed in references/levers.md.
+
 ### R-20261216-10 · practice · magnitude 0.1
 
 Question order over a long block (arXiv:2609.02702, Trace as State, read 2026-12-16; harvest paper 2609.02702). Re-reading a long context with earlier reasoning placed before it beat the same text placed after it in 26 of 27 model-task cells, at the cost of extra long passes. On local Ollama the order also sets the cost: with the document first and the question last, repeated questions over one file reuse the cached prefix and ran 3 to 5 times faster per call, with facts hit equal (8 of 8 both ways, 23K-token minutes file). Habit: many questions over one file, file first and question last; a hard question that fails gets a retry with the first pass's evidence placed before the file.
