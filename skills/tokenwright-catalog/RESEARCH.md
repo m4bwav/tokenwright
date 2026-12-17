@@ -156,3 +156,10 @@ Newest first. `Track` is subject, tooling, practice, or testing.
 - Sources: https://arxiv.org/abs/2606.32025
 - Magnitude: minor (backlog seed)
 - Applied: none
+
+### R-20261217-4 · 2026-12-17 · Split-then-retrieve is mostly a wider shortlist
+- Summary: arXiv 2606.18051 (SkillWeaver) splits a multi-skill request into sub-tasks and retrieves one skill per sub-task; its measured win is getting the step count right (51.0 to 67.7%), while per-step retrieval barely moved (34 to 37%, not significant). On 16 two-intent prompts over our PARKED.md, parked find found both skills in 6/16 on the whole prompt at top 3, 12/16 on hand-split halves, and 11/16 on the whole prompt at top 6. For a request with several asks, use --top 6 or run find once per ask; the remaining misses were vocabulary misses.
+- Track: subject
+- Sources: https://arxiv.org/abs/2606.18051
+- Magnitude: minor (usage rule)
+- Applied: none
