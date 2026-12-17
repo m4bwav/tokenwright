@@ -368,6 +368,24 @@ class TestStartup(Base):
         self.assertIn("alwaysLoad (schemas loaded upfront): a", text)
         self.assertIn("tool search is off", text)
 
+    def test_startup_reasons_counts_rules_with_reasons(self):
+        rules = ("# Rules\n\n"
+                 "- Run the tests before every commit.\n"
+                 "- Since 2026-10-11: merge your own PR once checks pass.\n"
+                 "- Never edit the index by hand because the build overwrites it.\n"
+                 "- Keep each SKILL.md under 150 lines (L-0042).\n"
+                 "- Use plain short sentences in every doc.\n"
+                 "Always write the log entry before you finish.\n"
+                 "```\n- never parsed inside a fence\n```\n")
+        write(os.path.join(self.proj, "CLAUDE.md"), rules)
+        got = tidy.rule_lines(rules)
+        self.assertEqual(len(got), 6)
+        self.assertEqual([r["line"] for r in got if r["reason"]], [4, 5, 6])
+        rc, text = run("startup", "--project", self.proj, "--reasons", "--json")
+        mine = [r for r in json.loads(text)["reasons"] if os.path.normcase(r["path"]) == os.path.normcase(os.path.join(self.proj, "CLAUDE.md"))]
+        self.assertEqual((mine[0]["rules"], mine[0]["with_reason"]), (6, 3))
+        self.assertEqual([r["line"] for r in mine[0]["reasonless"]], [3, 7, 8])
+
 
 
 class TestGaps(Base):

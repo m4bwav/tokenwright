@@ -16,7 +16,7 @@ https://github.com/future-agi/omega (Apache-2.0); no code copied.
   python tidy.py budget    [--agent A] [--window N]                   catalog size against each host's listing budget
   python tidy.py usage     [--days 30] [--json]                       skill invocations from Claude Code and Codex transcripts
   python tidy.py offload   [--days 30] [--write]                      token savings: never-used skills to name-only / off, per host
-  python tidy.py startup   [--project P] [--json]                     the always-loaded instruction chain, memory and MCP settings
+  python tidy.py startup   [--project P] [--reasons] [--json]               the always-loaded instruction chain, memory and MCP settings
   python tidy.py harvest   NAME [--days 60]                           missed and doubtful invocations, as a one-rewrite brief
   python tidy.py sections  SKILL                                      body sections by size and kind; what could load on demand
   python tidy.py split     SKILL --section H --when TEXT [--to F]     move a section to references/, leave "Read F when TEXT."
@@ -39,7 +39,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.22"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.23"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -1870,6 +1870,68 @@ def cmd_offload(a):
     return 0
 
 
+# ----------------------------------------------------------------------------- rule reasons (arXiv 2608.11095)
+
+RULE_BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*\S)")
+RULE_WORD_RE = re.compile(r"(?i)\b(?:never|always|must|do not|don't|should|only)\b")
+REASON_RE = re.compile(
+    r"(?i)(?:\bsince \d{4}-\d{2}|\(arxiv|\barxiv \d{4}\.|\b[LRCT]-\d|\bwhy:|\bbecause\b|\breason:|\bso that\b"
+    r"|\botherwise\b|\bchecked \d{4}-\d{2}|\(\d{4}-\d{2}-\d{2}\b|\bto (?:avoid|prevent|save|keep)\b|, so\b"
+    r"|\bor (?:else|it|the \w+) (?:is|are|fails?|breaks?)\b|\([^)]*\b(?:cannot|can't|refuses?|fails?)\b[^)]*\)|\bthis is a\b)")
+
+
+def rule_lines(text):
+    """Rule lines of an instruction file: bullets and imperative paragraph lines, outside code fences and headings."""
+    rules, fence = [], False
+    for i, ln in enumerate(text.splitlines(), 1):
+        st = ln.strip()
+        if st.startswith("```"):
+            fence = not fence
+            continue
+        if fence or not st or st.startswith(("#", "@", "|", ">", "<!--")):
+            continue
+        m = RULE_BULLET_RE.match(ln)
+        body = m.group(1) if m else st
+        if (m or RULE_WORD_RE.search(st)) and len(body.split()) >= 4:  # a bare link or label is no rule
+            rules.append({"line": i, "text": body, "reason": bool(REASON_RE.search(body))})
+    return rules
+
+
+def _blame_times(path):
+    """{line: unix time} from git blame, empty outside git."""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "-C", os.path.dirname(os.path.abspath(path)), "blame", "--line-porcelain", "--", os.path.basename(path)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if r.returncode:
+        return {}
+    times, cur = {}, None
+    for ln in r.stdout.splitlines():
+        parts = ln.split(" ")
+        if len(parts) >= 3 and re.fullmatch(r"[0-9a-f]{40}", parts[0]):
+            cur = int(parts[2])
+        elif ln.startswith("committer-time ") and cur:
+            times[cur] = int(parts[1])
+    return times
+
+
+def rule_reasons(chain):
+    res = []
+    for x in chain:
+        if "auto-memory" in str(x.get("via")):
+            continue
+        rules = rule_lines(read_text(x["path"]))
+        bare = [r for r in rules if not r["reason"]]
+        times = _blame_times(x["path"]) if bare else {}
+        for r in bare:
+            r["time"] = times.get(r["line"])
+        bare.sort(key=lambda r: (r["time"] is None, r["time"] or 0, r["line"]))
+        res.append({"path": x["path"], "rules": len(rules), "with_reason": len(rules) - len(bare), "reasonless": bare})
+    return res
+
+
 def cmd_startup(a):
     project = a.project or os.getcwd()
     chain = instruction_chain(project)
@@ -1885,7 +1947,20 @@ def cmd_startup(a):
         len(mcp["servers"]), ", ".join(mcp["always_load"]) or "none", mcp["enable_tool_search"] or "default (on)"))
     if str(mcp["enable_tool_search"]).lower() == "false":
         lines.append("  tool search is off: every MCP tool schema loads at startup; unset it to defer them")
-    out({"instructions": chain, "mcp": mcp, "skills_listed": len(sk)}, a.json, lines)
+    res = {"instructions": chain, "mcp": mcp, "skills_listed": len(sk)}
+    if getattr(a, "reasons", False):
+        rr = rule_reasons(chain)
+        res["reasons"] = rr
+        n, w = sum(r["rules"] for r in rr), sum(r["with_reason"] for r in rr)
+        lines.append("rule reasons: %d of %d rules carry a reason; reasonless rules are hard to delete safely later" % (w, n))
+        for r in rr:
+            lines.append("  %3d/%-3d  %s" % (r["with_reason"], r["rules"], r["path"]))
+            for b in r["reasonless"][:20]:
+                when = _dt.datetime.fromtimestamp(b["time"]).strftime("%Y-%m-%d") if b["time"] else "untracked"
+                lines.append("      L%-4d %s  %s" % (b["line"], when, b["text"][:90]))
+            if len(r["reasonless"]) > 20:
+                lines.append("      ... %d more (--json for all)" % (len(r["reasonless"]) - 20))
+    out(res, a.json, lines)
     return 0
 
 
@@ -2009,7 +2084,10 @@ def main(argv=None):
     p.add_argument("--days", type=int, default=30)
     p.add_argument("--write", action="store_true")
     p.set_defaults(fn=cmd_offload)
-    common(sp.add_parser("startup", help="always-loaded instructions, memory and MCP settings")).set_defaults(fn=cmd_startup)
+    p = common(sp.add_parser("startup", help="always-loaded instructions, memory and MCP settings"))
+    p.add_argument("--reasons", action="store_true",
+                   help="count rule lines carrying a reason (Since date, arXiv, L-/R- id, because, why:) and list the reasonless, oldest first")
+    p.set_defaults(fn=cmd_startup)
     p = common(sp.add_parser("harvest", help="missed and doubtful invocations as a rewrite brief"))
     p.add_argument("name")
     p.add_argument("--days", type=int, default=60)

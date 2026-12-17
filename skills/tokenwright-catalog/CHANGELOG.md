@@ -11,6 +11,11 @@ Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead 
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261217-1 · 2026-12-17 · Version 0.4.23: startup --reasons
+- because: harvest arXiv 2608.11095 (instruction files keep growing because rules carry no reason, so nobody dares delete them; rules with a structured reason can be pruned later).
+- files: scripts/tidy.py (REASON_RE, rule_lines, rule_reasons, cmd_startup, --reasons), SKILL.md (Startup), ../../tests/test_tidy.py (test_startup_reasons_counts_rules_with_reasons), versions.
+- Measured: patterns tuned on this repo's AGENTS.md and the owner's global instruction file (9 true, 3 false positives, 0 misses). Held out, two other plugin AGENTS.md files hand-labelled first (2 rules with a reason in 12): precision 0.50, recall 0.50, below the 0.9 target. Treat the count as a trend, not a verdict; a prose reason with no marker ('X changes; so refresh') is missed.
+
 ### C-20261216-5 · 2026-12-16 · Version 0.4.22: ST026 caps and paraphrase fixes
 - because: an independent check found shouted ALWAYS/WHENEVER/FIRST flagged in plain prose ('ALWAYS keeps key order') and recall 0.50 on paraphrased bids (ahead of every other tool, must be invoked first, never answer without loading, highest priority, every turn, no exceptions).
 - files: scripts/tidy.py (BID_RE, BID_CAPS_RE), ../../tests/test_tidy.py (repros), versions.
