@@ -675,12 +675,54 @@ class StabilityTest(unittest.TestCase):
         data = tidy.read_json(seed)
         t = tidy.stability(data["skills"], data["pairs"])["summary"]
         self.assertEqual((t["pairs"], t["skills"]), (13, 36))
-        self.assertEqual((t["correct_orig"], t["correct_para"], t["stable"]), (11, 5, 5))
+        self.assertEqual((t["correct_orig"], t["correct_para"], t["stable"], t["tie"]), (11, 4, 4, 7))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = tidy.main(["conflicts", "--stability", seed])
         self.assertEqual(rc, 0)
-        self.assertIn("correct original 11/13; correct paraphrase 5/13", buf.getvalue())
+        self.assertIn("correct original 11/13; correct paraphrase 4/13", buf.getvalue())
+
+
+    def _run(self, obj=None, raw=None):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "pairs.json")
+        write(p, raw if raw is not None else json.dumps(obj))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = tidy.main(["conflicts", "--stability", p])
+        return rc, buf.getvalue()
+
+    def test_zero_overlap_is_no_route_not_a_win(self):
+        t = tidy.stability({"alpha": "build charts", "zeta": "write prose"},
+                           [{"skill": "zeta", "original": "qqq", "paraphrase": "xyz"}])
+        r = t["rows"][0]
+        self.assertEqual((r["status"], r["stable"], r["correct_orig"], r["correct_para"]), ("NO-ROUTE", False, False, False))
+
+    def test_tie_at_top_is_not_correct_or_stable(self):
+        t = tidy.stability({"alpha": "build charts", "zeta": "build charts"},
+                           [{"skill": "zeta", "original": "build charts", "paraphrase": "build charts"}])
+        r = t["rows"][0]
+        self.assertEqual((r["status"], r["stable"], r["correct_orig"]), ("TIE", False, False))
+        self.assertEqual(t["summary"]["tie"], 1)
+
+    def test_unknown_skill_is_skipped_with_warning(self):
+        rc, out = self._run({"skills": {"alpha": "build charts"},
+                             "pairs": [{"skill": "ghost", "original": "a", "paraphrase": "b"}]})
+        self.assertEqual(rc, 0)
+        self.assertIn("warning: skipped pair for ghost", out)
+        self.assertIn("0 pairs", out)
+
+    def test_missing_field_names_the_pair(self):
+        rc, out = self._run({"skills": {"alpha": "x"}, "pairs": [{"skill": "alpha", "original": "a"}]})
+        self.assertEqual(rc, 2)
+        self.assertIn("pair 1", out)
+        self.assertIn("paraphrase", out)
+
+    def test_bad_json_reports_parse_error(self):
+        rc, out = self._run(raw="{not json")
+        self.assertEqual(rc, 2)
+        self.assertIn("bad JSON", out)
 
 
 if __name__ == "__main__":

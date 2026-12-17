@@ -11,6 +11,11 @@ Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead 
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261217-4 · 2026-12-17 · Version 0.4.26: conflicts --stability counts ties and no-route honestly
+- because: an independent check found a tie at the top went to the reverse-alphabetical skill and counted as correct and stable, an all-zero result counted as a route, an unknown skill was scored wrong silently, a missing field raised KeyError and bad JSON read as "no pairs".
+- files: scripts/tidy.py (_route_top, stability, cmd_stability), ../../tests/test_tidy.py (five new tests), versions.
+- Rows are now STABLE, UNSTABLE, TIE or NO-ROUTE; only a unique nonzero top counts. Seed: correct 11/13 original, 4/13 paraphrase, stable 4/13, ties 7 (0.4.25 counted ties: 11/13, 5/13, 5/13). Held-out: 7/8, 3/8, stable 3/8, ties 5 (0.4.25: 8/8, 4/8, 4/8).
+
 ### C-20261217-3 · 2026-12-17 · Version 0.4.25: conflicts --stability (paraphrase routing)
 - because: harvest arXiv 2607.09197 (R-20261217-2): routing is only meaningful if it stays stable when the request is reworded.
 - files: scripts/tidy.py (route_words, route_ranker, stability, cmd_stability, conflicts --stability/--scorer), references/stability-seed.json, SKILL.md (Step 1 lint note and command), ../../evals/fixtures/stability-heldout.json, ../../tests/test_tidy.py (test_stability_seed_reproduces_reader), versions.
