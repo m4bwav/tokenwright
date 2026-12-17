@@ -39,7 +39,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.23"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.24"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -1881,19 +1881,35 @@ REASON_RE = re.compile(
 
 
 def rule_lines(text):
-    """Rule lines of an instruction file: bullets and imperative paragraph lines, outside code fences and headings."""
-    rules, fence = [], False
+    """Rules of an instruction file: whole bullets (continuation lines joined) and imperative paragraphs,
+    outside code fences (``` or ~~~) and headings. Each rule is scored on its joined text."""
+    items, fence, cur = [], None, None
     for i, ln in enumerate(text.splitlines(), 1):
         st = ln.strip()
-        if st.startswith("```"):
-            fence = not fence
+        if fence:
+            if st.startswith(fence):
+                fence = None
             continue
-        if fence or not st or st.startswith(("#", "@", "|", ">", "<!--")):
+        if st.startswith(("```", "~~~")):
+            fence, cur = st[:3], None
+            continue
+        if not st or st.startswith(("#", "@", "|", ">", "<!--")):
+            cur = None
             continue
         m = RULE_BULLET_RE.match(ln)
-        body = m.group(1) if m else st
-        if (m or RULE_WORD_RE.search(st)) and len(body.split()) >= 4:  # a bare link or label is no rule
-            rules.append({"line": i, "text": body, "reason": bool(REASON_RE.search(body))})
+        if m:
+            cur = {"line": i, "text": m.group(1), "bullet": True}
+            items.append(cur)
+        elif cur is not None:  # wrapped or indented continuation of the item above
+            cur["text"] += " " + st
+        else:
+            cur = {"line": i, "text": st, "bullet": False}
+            items.append(cur)
+    rules = []
+    for it in items:
+        body = it["text"]
+        if (it["bullet"] or RULE_WORD_RE.search(body)) and len(body.split()) >= 4:  # a bare link or label is no rule
+            rules.append({"line": it["line"], "text": body, "reason": bool(REASON_RE.search(body))})
     return rules
 
 
