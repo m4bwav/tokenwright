@@ -11,6 +11,11 @@ Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead 
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261217-2 · 2026-12-17 · Version 0.4.24: startup --reasons scores whole bullets
+- because: an independent check on three fresh instruction files (52 rules, 21 with a reason) found precision 0.88, recall 0.33 and three bugs: a reason on an indented continuation line was not joined to its bullet, wrapped lines counted as separate rules, and ~~~ fences were parsed.
+- files: scripts/tidy.py (rule_lines), ../../tests/test_tidy.py (test_reasons_join_continuations_and_skip_tilde_fences), versions.
+- Rules are now logical items: a bullet plus its continuation lines, or a paragraph. A softer cue (since, so, because anywhere) was tried and dropped: it added a false positive on the tuning set. Own held-out set unchanged at precision 0.50, recall 0.50.
+
 ### C-20261217-1 · 2026-12-17 · Version 0.4.23: startup --reasons
 - because: harvest arXiv 2608.11095 (instruction files keep growing because rules carry no reason, so nobody dares delete them; rules with a structured reason can be pruned later).
 - files: scripts/tidy.py (REASON_RE, rule_lines, rule_reasons, cmd_startup, --reasons), SKILL.md (Startup), ../../tests/test_tidy.py (test_startup_reasons_counts_rules_with_reasons), versions.

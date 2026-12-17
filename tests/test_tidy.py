@@ -374,7 +374,7 @@ class TestStartup(Base):
                  "- Since 2026-10-11: merge your own PR once checks pass.\n"
                  "- Never edit the index by hand because the build overwrites it.\n"
                  "- Keep each SKILL.md under 150 lines (L-0042).\n"
-                 "- Use plain short sentences in every doc.\n"
+                 "- Use plain short sentences in every doc.\n\n"
                  "Always write the log entry before you finish.\n"
                  "```\n- never parsed inside a fence\n```\n")
         write(os.path.join(self.proj, "CLAUDE.md"), rules)
@@ -384,7 +384,15 @@ class TestStartup(Base):
         rc, text = run("startup", "--project", self.proj, "--reasons", "--json")
         mine = [r for r in json.loads(text)["reasons"] if os.path.normcase(r["path"]) == os.path.normcase(os.path.join(self.proj, "CLAUDE.md"))]
         self.assertEqual((mine[0]["rules"], mine[0]["with_reason"]), (6, 3))
-        self.assertEqual([r["line"] for r in mine[0]["reasonless"]], [3, 7, 8])
+        self.assertEqual([r["line"] for r in mine[0]["reasonless"]], [3, 7, 9])
+
+    def test_reasons_join_continuations_and_skip_tilde_fences(self):
+        got = tidy.rule_lines("- Always run the tests before you commit.\n  why: CI is slow.\n")
+        self.assertEqual((len(got), got[0]["reason"]), (1, True))  # reason on the continuation line counts
+        wrapped = tidy.rule_lines("- Keep every script on the standard library\nand never add a dependency to it.\n- Use short plain sentences in docs.\n")
+        self.assertEqual([r["line"] for r in wrapped], [1, 3])  # a wrapped line is no rule of its own
+        fenced = tidy.rule_lines("~~~\n- never parsed inside a tilde fence\n~~~\n- Run the tests before every commit.\n")
+        self.assertEqual([r["line"] for r in fenced], [4])
 
 
 
