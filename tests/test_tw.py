@@ -196,6 +196,29 @@ class Score(unittest.TestCase):
             self.assertEqual((rt["shell_turns"], rt["chainable_turns"]), (5, 2))
             self.assertIn("chainable: 2 of 5 shell turns (40%)", run("score", str(p)))
 
+    def _chain(self, recs):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "c.jsonl")
+            p.write_text("".join(recs))
+            rt = json.loads(run("score", str(p), "--json"))["round_trips"]
+            return rt["chainable_turns"], rt["back_to_back_turns"]
+
+    def test_chainable_guard_counts(self):
+        self.assertEqual(self._chain([
+            use(1, "Bash", {"command": "git commit -qm 'fix parser'"}), result(1, "[main 3f2a9c1] fix parser\n 1 file changed"),
+            use(2, "Bash", {"command": "git show --stat"}), result(2, "ok")]), (1, 1))
+
+    def test_chainable_output_dependency_does_not_count(self):
+        self.assertEqual(self._chain([
+            use(1, "Bash", {"command": "grep -n TryPlay src/Turn.cs"}), result(1, "412:    bool TryPlay(Card c)"),
+            use(2, "Bash", {"command": "sed -n 400,440p src/Turn.cs; sed -n 412p src/Turn.cs"}), result(2, "ok")]), (0, 1))
+
+    def test_chainable_user_text_breaks(self):
+        self.assertEqual(self._chain([
+            use(1, "Bash", {"command": "make"}), result(1, "ok"),
+            line({"type": "user", "message": {"content": "now run the tests"}}),
+            use(2, "Bash", {"command": "make test"}), result(2, "ok")]), (0, 0))
+
     def test_cache_read_rates_named(self):
         with tempfile.TemporaryDirectory() as d:
             text = run("score", str(self.transcript(d)))
