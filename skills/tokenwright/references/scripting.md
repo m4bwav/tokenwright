@@ -20,10 +20,10 @@ Checklist, in order:
 2. **Dry run** (`--dry-run`) that prints what it would do and changes nothing. Make it the default for anything destructive.
 3. **Idempotent**: running twice does no harm (check before create, skip what is done).
 4. **Fail fast** with one clear line naming what failed and what to check. Non-zero exit code. Never catch an error and print success: an agent that cannot see the failure may call the tool again and again, paying for each try. Say on that line whether to retry, so the agent does not guess (idea from [REA](https://github.com/morluto/rea)'s error contract): `retry: same` (transient: run it again unchanged), `retry: change` (fix the input or setup first, and name the fix), `retry: never` (unsupported; stop), or `retry: unknown` (it may have half-run: check its state before running again). When the script stops early on a limit, print `PARTIAL` with how much it covered and the command that continues, never a bare OK.
-5. **Output for the judge**: a few lines: a status, counts, the one number, paths to the full logs. Never the raw log.
+5. **Output for the judge**: a few lines: a status, counts, the one number, paths to the full logs. Never the raw log. Include a done-check: whether the goal state holds (the file exists, the count matches), not only that the command ran, so one call both acts and verifies (arXiv 2610.28601).
 6. **Where**: beside the project it serves (`scripts/`), or in the skill that owns the job. Standard library where you can.
 7. **Record it** where the next session looks: the project's AGENTS.md commands list, the skill's SKILL.md, or the handoff. A script nobody can find saves nothing.
-8. **Run it once for real** and compare the result with the manual run.
+8. **Run it once for real** and compare the result with the manual run. Accept a revised script only if it also passes on an input you kept aside while revising, not only on the case that prompted the change.
 
 Templates: [script-templates.md](script-templates.md) (Python and shell skeletons with the dry run, fail-fast and short-output parts already in place).
 

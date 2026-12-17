@@ -31,7 +31,7 @@ Each habit: when it applies, how, and the saving. "Measured" numbers come from `
 | Queue follow-ups, don't wait to send | You think of a correction while Claude works | Type it and press Enter: a message queued during tool calls joins the running turn; a later separate turn re-reads the whole history at the cache rate | One extra turn's cached re-read; small in a fresh session, real in a long one |
 | Keep a state capsule | A task that spans sessions, a `/clear` or several agents | HANDOFF.md: goal, decisions, constraints, open questions, pointers to the source files | The re-exploration (estimate) |
 | Batch independent calls | Several reads or commands that don't depend on each other | One turn, many calls; each turn re-sends the context (`tw.py score` prints the round-trip line) |
-| One compound call, not N | Steps whose order you already know | One shell line or script; several edits in one edit call; one ToolSearch `select:a,b,c`; browser batch tools; in the API, programmatic tool calling. Only a call that needs the last result earns a new turn |
+| One compound call, not N | Steps whose order you already know | One shell line or script; several edits in one edit call; one ToolSearch `select:a,b,c`; browser batch tools; in the API, programmatic tool calling. Only a call that needs the last result's content earns a turn; if it needs only success, chain with `&&` (`chainable` in `tw.py score`) |
 | Compute, don't think | Counting, summing, sorting, diffing, validating | Run it in a tool; reasoning it out costs output tokens (about 5x input) and errs more |
 | `/clear` between unrelated tasks | A new task | Free; the largest saving there is |
 | Keep the cache warm | Long task | Don't switch model, fast mode or plugins mid-task |

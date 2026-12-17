@@ -181,6 +181,21 @@ class Score(unittest.TestCase):
             self.assertEqual((rt["tool_turns"], rt["serial_read_pairs"], rt["next_turn_context_tokens"]), (3, 1, 110))
             self.assertIn("round trips: 3 tool turns, 100% single-call; 1 lone", run("score", str(p)))
 
+    def test_chainable_turns(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "ch.jsonl")
+            talk = line({"type": "assistant", "requestId": "r5", "message": {"id": "m5", "usage": {
+                "input_tokens": 1, "output_tokens": 1}, "content": [{"type": "text", "text": "Now the tests."},
+                {"type": "tool_use", "id": "t5", "name": "Bash", "input": {"command": "test"}}]}})
+            p.write_text("".join([use(1, "Bash", {"command": "build"}), result(1, "ok"),
+                                  use(2, "Bash", {"command": "test"}), result(2, "boom", error=True),
+                                  use(3, "Bash", {"command": "build"}), result(3, "ok"),
+                                  use(4, "Bash", {"command": "lint"}), result(4, "ok"),
+                                  talk, result(5, "ok")]))
+            rt = json.loads(run("score", str(p), "--json"))["round_trips"]
+            self.assertEqual((rt["shell_turns"], rt["chainable_turns"]), (5, 2))
+            self.assertIn("chainable: 2 of 5 shell turns (40%)", run("score", str(p)))
+
     def test_cache_read_rates_named(self):
         with tempfile.TemporaryDirectory() as d:
             text = run("score", str(self.transcript(d)))

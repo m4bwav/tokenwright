@@ -15,6 +15,18 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261216-7 · practice · magnitude 0.1
+
+Designed agent memory (arXiv:2610.29823, read 2026-12-16; harvest paper 2610.29823). On one long conversation, extracting facts or a graph before any question only paid off with a weak model, and the build alone cost more than a full-context run; break-even needed hundreds of questions on the same history. A strong model searching the raw record with its own tools matched or beat it at lower cost. For few questions per history, building memory costs more than it saves. One conversation, one run.
+
+### R-20261216-6 · practice · magnitude 0.1
+
+Evolved agent interfaces (arXiv:2610.28601, read 2026-12-16; harvest paper 2610.28601). A meta-agent that keeps a persisted, discoverable repository of helpers built from trajectories beat the same model with fixed interfaces; the useful helpers both act and report whether the goal holds, and revisions were accepted on a validation split the meta-agent never saw. Our scripting route already persists and records helpers; changed here: scripting.md items 5 (done-check in the output) and 8 (accept a revision only on a kept-aside input).
+
+### R-20261216-5 · practice · magnitude 0.2
+
+Guarded next steps (arXiv:2610.32813, HarnessMinusMinus, read 2026-12-16; harvest paper 2610.32813). Running a fixed next step behind a guard on the real tool receipt (exit code, file exists) instead of a model call cut tokens 29.5% to 87.9% on code benchmarks, with a small accuracy cost in one ablation and no gain on maths. Changed here: `tw.py score` prints `chainable` (lone shell turns with no text right after a lone shell call that succeeded) and the compound-call habit says chain with `&&` when only success matters. Upper bound: some of those turns read the output. On 20 tuning transcripts 367 of 719 shell turns; on 15 held-out transcripts from a game project 161 of 298.
+
 ### R-20261216-4 · practice · magnitude 0.1
 
 Long inputs read from files (arXiv:2611.05306, read 2026-12-16; harvest paper 2611.05306). On long-input tasks, giving the agent the input as files it reads by range beat pasting the whole input into the prompt by up to about 40 points. This backs the range-read habit on accuracy, not only on cost. Full benchmark runs on frontier APIs; not reproduced here.
