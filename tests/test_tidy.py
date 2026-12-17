@@ -669,5 +669,19 @@ class TestParking(Base):
         self.assertEqual(tidy.index_line("x", "Builds charts from data (bar, line, pie) for reports. Use when the user asks ('bar chart of x')."),
                          "Builds charts from data for reports")
 
+class StabilityTest(unittest.TestCase):
+    def test_stability_seed_reproduces_reader(self):
+        seed = os.path.join(SCRIPTS, "..", "references", "stability-seed.json")
+        data = tidy.read_json(seed)
+        t = tidy.stability(data["skills"], data["pairs"])["summary"]
+        self.assertEqual((t["pairs"], t["skills"]), (13, 36))
+        self.assertEqual((t["correct_orig"], t["correct_para"], t["stable"]), (11, 5, 5))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = tidy.main(["conflicts", "--stability", seed])
+        self.assertEqual(rc, 0)
+        self.assertIn("correct original 11/13; correct paraphrase 5/13", buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
