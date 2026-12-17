@@ -41,7 +41,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.19"
+VERSION = "0.4.20"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -244,7 +244,8 @@ def _copilot_event(rec, seen):
 
 def load_events(path, text=False):
     """Yield (kind, data) in order: ('use', {id,name,input}), ('result', {id,text,error}), ('usage', usage);
-    with text=True also ('text', {}) for each non-empty assistant text block."""
+    with text=True also ('text', {}) for each non-empty assistant text block and ('user_text', {}) for each
+    user message with text (not a tool result)."""
     seen_req, seen_block = set(), set()
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -265,6 +266,11 @@ def load_events(path, text=False):
                 seen_req.add(req)   # one response spans several lines that repeat its usage
                 yield "usage", dict(msg["usage"], _ts=rec.get("timestamp"))
             content = msg.get("content")
+            if text and rec.get("type") == "user" and not rec.get("isMeta") and (
+                    (isinstance(content, str) and content.strip()) or (isinstance(content, list) and any(
+                        isinstance(c, dict) and c.get("type") == "text" and str(c.get("text") or "").strip()
+                        for c in content))):
+                yield "user_text", {}
             if not isinstance(content, list):
                 continue
             for c in content:
@@ -442,28 +448,58 @@ READ_ONLY_TOOLS = {"Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch"
 SHELL_TOOLS = {"Bash", "PowerShell"}
 
 
+_DEP_TOKEN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-/\\]*")
+
+
+def _dep_tokens(s):
+    """Distinctive tokens: words and paths of 4+ characters and numbers of 2+ digits, whole and per part."""
+    out = set()
+    for m in _DEP_TOKEN.findall(s or ""):
+        for t in [m.strip(".-/\\")] + re.split(r"[/\\]", m) + re.split(r"[./\\-]", m) + re.findall(r"\d+", m):
+            t = t.lower()
+            if len(t) >= 4 or (len(t) >= 2 and t.isdigit()):
+                out.add(t)
+    return out
+
+
+def _uses_output(cmd1, out1, cmd2):
+    """True when the second command carries a token from the first call's output that the first command lacked."""
+    return bool((_dep_tokens(cmd2) & _dep_tokens(out1)) - _dep_tokens(cmd1))
+
+
+def _cmd(inp):
+    return str(inp.get("command") or inp.get("script") or "") if isinstance(inp, dict) else ""
+
+
 def turn_economics(path):
     """Round trips: tool turns, single-call share, back-to-back lone read-only calls that one turn could
-    have batched, what one more turn re-sends now (the last request's context), and guard-chainable shell
-    turns: a lone shell call with no text right after a lone shell call that succeeded."""
+    have batched, what one more turn re-sends now (the last request's context), and shell turns that a
+    guard could have run: a lone shell call with no assistant or user text right after a lone shell call
+    that succeeded (back_to_back), and of those the ones whose command uses nothing from that call's
+    output (chainable: it needed only the success)."""
     # harvestwright: 2610.32813 https://arxiv.org/abs/2610.32813 tier - 2026-12-16
     # (HarnessMinusMinus: a step that needs only the last step's success is a guard, not a model turn)
-    turns, last_sent, texts, ids, errors = [], 0, [], [], {}
+    turns, last_sent, texts, ids, errors, outs, cmds, user_gap = [], 0, [], [], {}, {}, {}, False
     for kind, d in load_events(path, text=True):
         if kind == "usage":
             turns.append([])
-            texts.append(False)
+            texts.append(user_gap)
+            user_gap = False
             ids.append([])
             last_sent = sum(int(d.get(k) or 0) for k in
                             ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
         elif kind == "text" and turns:
             texts[-1] = True
+        elif kind == "user_text":
+            user_gap = True
         elif kind == "use" and turns:
             turns[-1].append(d["name"])
             ids[-1].append(d["id"])
+            cmds[d["id"]] = _cmd(d["input"])
         elif kind == "result":
             errors[d["id"]] = d["error"]
-    shell_turns = chainable = 0
+            outs[d["id"]] = d["text"]
+    shell_turns = chainable = back_to_back = 0
     for k, t in enumerate(turns):
         if len(t) != 1 or t[0] not in SHELL_TOOLS:
             continue
@@ -471,7 +507,10 @@ def turn_economics(path):
         p = turns[k - 1] if k else []
         if (not texts[k] and len(p) == 1 and p[0] in SHELL_TOOLS and ids[k - 1][0] in errors
                 and not errors[ids[k - 1][0]]):
-            chainable += 1
+            back_to_back += 1
+            a, b = ids[k - 1][0], ids[k][0]
+            if not _uses_output(cmds.get(a), outs.get(a), cmds.get(b)):
+                chainable += 1
     tool_turns = [t for t in turns if t]
     if not tool_turns:
         return None
@@ -480,7 +519,7 @@ def turn_economics(path):
                  if len(x) == len(y) == 1 and x[0] in READ_ONLY_TOOLS and y[0] in READ_ONLY_TOOLS)
     return {"tool_turns": len(tool_turns), "single_call_pct": round(100.0 * single / len(tool_turns), 1),
             "serial_read_pairs": serial, "next_turn_context_tokens": last_sent,
-            "shell_turns": shell_turns, "chainable_turns": chainable}
+            "shell_turns": shell_turns, "chainable_turns": chainable, "back_to_back_turns": back_to_back}
 
 
 def turn_line(t):
@@ -492,9 +531,10 @@ def turn_line(t):
 def chainable_line(t):
     if not t.get("shell_turns"):
         return None
-    return ("chainable: %d of %d shell turns (%.0f%%) followed an OK shell result with no text: chain with && "
-            "when only success matters" % (t["chainable_turns"], t["shell_turns"],
-                                           100.0 * t["chainable_turns"] / t["shell_turns"]))
+    return ("chainable: %d of %d shell turns (%.0f%%) followed an OK shell result with no text and used none of "
+            "its output: chain with && (back_to_back %d)" % (
+                t["chainable_turns"], t["shell_turns"], 100.0 * t["chainable_turns"] / t["shell_turns"],
+                t.get("back_to_back_turns", 0)))
 
 
 def cache_line(usage):

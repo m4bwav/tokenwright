@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261216-8 · 2026-12-16 · Chainable means the output was not used (0.4.20)
+- because: R-20261216-5 check: the 0.4.19 count could not tell a guard from a data dependency (8 of 10 held-out turns used the output) and ignored user text between the calls.
+- files: scripts/tw.py, RESEARCH.md, tests
+- `chainable` now drops turns whose command reuses a distinctive token from the last call's output, and any user text breaks it; the old structural count is `back_to_back` (`back_to_back_turns` in --json). Held-out game project: 161 to 31 of 298 shell turns.
+
 ### C-20261216-4 · 2026-12-16 · Chainable shell turns in score (0.4.19)
 - because: R-20261216-5 (arXiv:2610.32813), R-20261216-6 (arXiv:2610.28601), R-20261216-7 (arXiv:2610.29823)
 - files: scripts/tw.py, references/habits.md, references/waste-vocabulary.md, references/scripting.md, RESEARCH.md, tests
