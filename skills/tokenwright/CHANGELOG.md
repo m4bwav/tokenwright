@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261216-4 · 2026-12-16 · Chainable shell turns in score (0.4.19)
+- because: R-20261216-5 (arXiv:2610.32813), R-20261216-6 (arXiv:2610.28601), R-20261216-7 (arXiv:2610.29823)
+- files: scripts/tw.py, references/habits.md, references/waste-vocabulary.md, references/scripting.md, RESEARCH.md, tests
+- `tw.py score` prints `chainable: N of M shell turns` (`shell_turns`, `chainable_turns` under `round_trips` in --json). The compound-call habit and the Waiting row name the pattern. scripting.md items 5 and 8 gain a done-check and a kept-aside input.
+
 ### C-20261216-2 · 2026-12-16 · Two research notes (0.4.17)
 - because: harvest papers 2611.12122 and 2611.05306.
 - files: RESEARCH.md (R-20261216-3, R-20261216-4). No habit or script changed; the release carries tokenwright-catalog's conflicts change.

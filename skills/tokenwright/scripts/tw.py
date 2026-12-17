@@ -41,7 +41,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.18"
+VERSION = "0.4.19"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -242,8 +242,9 @@ def _copilot_event(rec, seen):
     return None
 
 
-def load_events(path):
-    """Yield (kind, data) in order: ('use', {id,name,input}), ('result', {id,text,error}), ('usage', usage)."""
+def load_events(path, text=False):
+    """Yield (kind, data) in order: ('use', {id,name,input}), ('result', {id,text,error}), ('usage', usage);
+    with text=True also ('text', {}) for each non-empty assistant text block."""
     seen_req, seen_block = set(), set()
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -275,7 +276,9 @@ def load_events(path):
                     if key in seen_block:   # transcripts sometimes repeat a record
                         continue
                     seen_block.add(key)
-                if kind == "tool_use":
+                if kind == "text" and text and rec.get("type") == "assistant" and str(c.get("text") or "").strip():
+                    yield "text", {}
+                elif kind == "tool_use":
                     yield "use", {"id": c.get("id"), "name": c.get("name", "?"), "input": c.get("input") or {}}
                 elif kind == "tool_result":
                     yield "result", {"id": c.get("tool_use_id"), "text": _content_text(c.get("content")),
@@ -436,19 +439,39 @@ def cache_busts(path):
 
 
 READ_ONLY_TOOLS = {"Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch", "LS", "NotebookRead"}
+SHELL_TOOLS = {"Bash", "PowerShell"}
 
 
 def turn_economics(path):
     """Round trips: tool turns, single-call share, back-to-back lone read-only calls that one turn could
-    have batched, and what one more turn re-sends now (the last request's context)."""
-    turns, last_sent = [], 0
-    for kind, d in load_events(path):
+    have batched, what one more turn re-sends now (the last request's context), and guard-chainable shell
+    turns: a lone shell call with no text right after a lone shell call that succeeded."""
+    # harvestwright: 2610.32813 https://arxiv.org/abs/2610.32813 tier - 2026-12-16
+    # (HarnessMinusMinus: a step that needs only the last step's success is a guard, not a model turn)
+    turns, last_sent, texts, ids, errors = [], 0, [], [], {}
+    for kind, d in load_events(path, text=True):
         if kind == "usage":
             turns.append([])
+            texts.append(False)
+            ids.append([])
             last_sent = sum(int(d.get(k) or 0) for k in
                             ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+        elif kind == "text" and turns:
+            texts[-1] = True
         elif kind == "use" and turns:
             turns[-1].append(d["name"])
+            ids[-1].append(d["id"])
+        elif kind == "result":
+            errors[d["id"]] = d["error"]
+    shell_turns = chainable = 0
+    for k, t in enumerate(turns):
+        if len(t) != 1 or t[0] not in SHELL_TOOLS:
+            continue
+        shell_turns += 1
+        p = turns[k - 1] if k else []
+        if (not texts[k] and len(p) == 1 and p[0] in SHELL_TOOLS and ids[k - 1][0] in errors
+                and not errors[ids[k - 1][0]]):
+            chainable += 1
     tool_turns = [t for t in turns if t]
     if not tool_turns:
         return None
@@ -456,13 +479,22 @@ def turn_economics(path):
     serial = sum(1 for x, y in zip(tool_turns, tool_turns[1:])
                  if len(x) == len(y) == 1 and x[0] in READ_ONLY_TOOLS and y[0] in READ_ONLY_TOOLS)
     return {"tool_turns": len(tool_turns), "single_call_pct": round(100.0 * single / len(tool_turns), 1),
-            "serial_read_pairs": serial, "next_turn_context_tokens": last_sent}
+            "serial_read_pairs": serial, "next_turn_context_tokens": last_sent,
+            "shell_turns": shell_turns, "chainable_turns": chainable}
 
 
 def turn_line(t):
     return ("round trips: %d tool turns, %.0f%% single-call; %d lone read-only calls right after another "
             "(batch them); one more turn re-sends ~%d context tokens" % (
                 t["tool_turns"], t["single_call_pct"], t["serial_read_pairs"], t["next_turn_context_tokens"]))
+
+
+def chainable_line(t):
+    if not t.get("shell_turns"):
+        return None
+    return ("chainable: %d of %d shell turns (%.0f%%) followed an OK shell result with no text: chain with && "
+            "when only success matters" % (t["chainable_turns"], t["shell_turns"],
+                                           100.0 * t["chainable_turns"] / t["shell_turns"]))
 
 
 def cache_line(usage):
@@ -549,6 +581,8 @@ def cmd_score(a):
         out(cache_line(usage))
     if rt:
         out(turn_line(rt))
+        if chainable_line(rt):
+            out(chainable_line(rt))
     if sizes:
         out("context sent %d tokens; %.0f%% of it in requests above %dK context" % (
             ctx["context_tokens"], ctx["long_context_share_pct"], LONG_CONTEXT // 1000))
