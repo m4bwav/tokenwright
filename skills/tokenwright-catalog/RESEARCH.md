@@ -136,3 +136,10 @@ Newest first. `Track` is subject, tooling, practice, or testing.
 - Sources: https://arxiv.org/html/2601.04748v2, https://arxiv.org/abs/2605.24050, https://arxiv.org/abs/2606.10388, https://arxiv.org/abs/2606.30775, https://arxiv.org/abs/2609.02035, https://arxiv.org/html/2510.20036, https://agentskills.io/specification, https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices, https://code.claude.com/docs/en/skills, https://code.claude.com/docs/en/settings, https://learn.chatgpt.com/docs/build-skills, https://code.visualstudio.com/docs/copilot/customization/agent-skills, https://cursor.com/docs/skills
 - Magnitude: n/a (initial)
 - Applied: C-20260926-1
+
+### R-20261217-1 · 2026-12-17 · Progressive disclosure measured on long-document QA
+- Summary: arXiv 2607.17598 compares full context, a retriever and an agent-skill pack for long-document QA. A one-level pack (one index, chunks read on demand) did best; a deeper per-chunk skill hierarchy never helped and sometimes collapsed accuracy. Independent support for the one-level reference rule (ST020/ST021); no rule change.
+- Track: subject
+- Sources: https://arxiv.org/abs/2607.17598
+- Magnitude: minor (confirms an existing rule)
+- Applied: none
