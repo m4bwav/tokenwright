@@ -15,6 +15,14 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261216-9 · practice · magnitude 0.1
+
+Context Language Models (arXiv:2609.37725, read 2026-12-16; harvest paper 2609.37725). A model that edits its own live context as a file scored 59.4% on BrowseComp-Plus at 32K context, 11.4% relative above a summary baseline with 21.5% fewer FLOPs; it needs a custom harness or training, and our hosts do not let the model edit its own context. Two points carry over: one sentence in the prompt steers the compaction policy (for example, back up state before compacting, which is the write-HANDOFF-first habit), and an editable or summarised context can carry injected instructions forward.
+
+### R-20261216-8 · practice · magnitude 0.1
+
+Is Bash All You Need (arXiv:2609.11999, read 2026-12-16; harvest paper 2609.11999). Bash alone beat a typed-tool catalog (+22 to +25 points on TheAgentCompany, +5 to +7 on APEX-Agents) with 19 to 72% fewer tokens. Adding agent-made tools that persist across tasks gave no pooled gain and usually cost more (+63k tokens per task where used); only 44 to 57% of them were reused, and reuse did not raise success. One run per arm. Backs scripting.md: script only repeats proven across sessions.
+
 ### R-20261216-7 · practice · magnitude 0.1
 
 Designed agent memory (arXiv:2610.29823, read 2026-12-16; harvest paper 2610.29823). On one long conversation, extracting facts or a graph before any question only paid off with a weak model, and the build alone cost more than a full-context run; break-even needed hundreds of questions on the same history. A strong model searching the raw record with its own tools matched or beat it at lower cost. For few questions per history, building memory costs more than it saves. One conversation, one run.
