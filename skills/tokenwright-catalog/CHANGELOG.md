@@ -11,6 +11,11 @@ Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead 
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261216-4 · 2026-12-16 · Version 0.4.21: lint ST026 (selection bid)
+- because: harvest of arXiv 2608.12610: description text that bids for priority (read this first, load before answering, don't skip, even from memory) distorts which skill is picked; ST015 caught only "always use this" style steering.
+- files: scripts/tidy.py (BID_RE, BID_CAPS_RE, lint_skill), references/rules.md (ST026), SKILL.md (rule range), ../../tests/test_tidy.py (ST026 cases), versions.
+- Measured against hand labels frozen before scoring: installed catalog (238 unique descriptions, 29 bids) before 0 found, after precision 0.88 recall 1.00; held-out (46 descriptions from another skill folder and the host's built-in listing, 4 bids) precision 0.75 recall 0.75.
+
 ### C-20261216-3 · 2026-12-16 · Version 0.4.18: no newer marker across mixed date sources
 - because: the harvest's independent check of 2611.00544 found that a pair with one skill dated by git and one by file time compared a commit date with an install time, so a fresh copy of an old skill always looked newer.
 - files: scripts/tidy.py (cmd_conflicts), ../../tests/test_tidy.py. `newer` is now None when the two dates come from different sources; `newer_by` still names both.
