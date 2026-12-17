@@ -15,6 +15,10 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261216-10 · practice · magnitude 0.1
+
+Question order over a long block (arXiv:2609.02702, Trace as State, read 2026-12-16; harvest paper 2609.02702). Re-reading a long context with earlier reasoning placed before it beat the same text placed after it in 26 of 27 model-task cells, at the cost of extra long passes. On local Ollama the order also sets the cost: with the document first and the question last, repeated questions over one file reuse the cached prefix and ran 3 to 5 times faster per call, with facts hit equal (8 of 8 both ways, 23K-token minutes file). Habit: many questions over one file, file first and question last; a hard question that fails gets a retry with the first pass's evidence placed before the file.
+
 ### R-20261216-9 · practice · magnitude 0.1
 
 Context Language Models (arXiv:2609.37725, read 2026-12-16; harvest paper 2609.37725). A model that edits its own live context as a file scored 59.4% on BrowseComp-Plus at 32K context, 11.4% relative above a summary baseline with 21.5% fewer FLOPs; it needs a custom harness or training, and our hosts do not let the model edit its own context. Two points carry over: one sentence in the prompt steers the compaction policy (for example, back up state before compacting, which is the write-HANDOFF-first habit), and an editable or summarised context can carry injected instructions forward.
