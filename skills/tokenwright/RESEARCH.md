@@ -15,6 +15,9 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 
 ## Findings
 
+### R-20261217-12 · practice · magnitude 0.1
+arXiv 2606.17929 (PreAct) compiles an agent's first successful run into a replay program that checks the expected state before each step and hands control back on a mismatch. Its best-supported finding is a gate: keep a new program only after one replay from a clean state passes; without it, scripts that run but do the wrong thing pile up (ablation on three platforms, with seeds). For script-the-repeats: run a newly wrapped script once from a clean state and confirm its done-check before keeping it, and exit with a clear take-over code when a step's precondition fails.
+
 ### R-20261217-11 · practice · magnitude 0.1
 
 The Harness Effect (arXiv:2607.06906, read 2026-12-17; harvest paper 2607.06906; harvestwright: 2607.06906 https://arxiv.org/abs/2607.06906 tier - 2026-12-17). Same six models, only the orchestration layer swapped: cost per task fell 41%, wall-clock 44%, tokens 38%, quality at parity on 22 tasks (vendor's own harness, one bundled run, no per-lever ablation). Two habits kept: volatile text (a clock, a changing count, a listing) injected early by hooks or startup files breaks the cached prefix for everything after it, and the overhead share is largest on cheap models; and track tokens per completed task across versions, since rising tokens with flat quality is token maxing. Landed in references/levers.md.
