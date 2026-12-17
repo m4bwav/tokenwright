@@ -40,7 +40,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.25"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.26"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -1740,34 +1740,68 @@ def route_ranker(descs, scorer="overlap"):
     return rank
 
 
+def _route_top(ranked):
+    """(name, score, status): status 'ok', 'tie' (top score shared) or 'none' (every score 0, no route)."""
+    if not ranked or ranked[0][0] <= 0:
+        return None, 0.0, "none"
+    if len(ranked) > 1 and ranked[0][0] == ranked[1][0]:
+        return None, ranked[0][0], "tie"
+    return ranked[0][1], ranked[0][0], "ok"
+
+
 def stability(descs, pairs_, scorer="overlap"):
+    """Ties and zero-overlap results never count as correct or stable. Pairs naming a skill outside descs are
+    skipped (listed in 'skipped'); a pair missing a field raises ValueError naming it."""
+    for i, pr in enumerate(pairs_):
+        miss = [k for k in ("skill", "original", "paraphrase") if not isinstance(pr, dict) or not pr.get(k)]
+        if miss:
+            raise ValueError("pair %d %s is missing %s" % (i + 1, json.dumps(pr, ensure_ascii=False)[:80], ", ".join(miss)))
     rank = route_ranker(descs, scorer)
-    rows = []
+    rows, skipped = [], []
     for pr in pairs_:
-        ro, rp = rank(pr["original"]), rank(pr["paraphrase"])
-        top_o, top_p = ro[0][1], rp[0][1]
-        rows.append({"skill": pr["skill"], "orig_top": top_o, "orig_score": round(ro[0][0], 3),
-                     "para_top": top_p, "para_score": round(rp[0][0], 3),
-                     "stable": top_o == top_p, "correct_orig": top_o == pr["skill"], "correct_para": top_p == pr["skill"],
-                     "tie": (len(ro) > 1 and ro[0][0] == ro[1][0]) or (len(rp) > 1 and rp[0][0] == rp[1][0])})
-    tot = {k: sum(r[k] for r in rows) for k in ("stable", "correct_orig", "correct_para", "tie")}
-    tot.update(pairs=len(rows), skills=len(descs), scorer=scorer)
-    return {"summary": tot, "rows": rows}
+        if pr["skill"] not in descs:
+            skipped.append(pr["skill"])
+            continue
+        no, so, sto = _route_top(rank(pr["original"]))
+        np_, sp_, stp = _route_top(rank(pr["paraphrase"]))
+        both = sto == "ok" and stp == "ok"
+        status = "STABLE" if both and no == np_ else "UNSTABLE" if both else (
+            "TIE" if "tie" in (sto, stp) else "NO-ROUTE")
+        rows.append({"skill": pr["skill"], "orig_top": no, "orig_score": round(so, 3), "orig_status": sto,
+                     "para_top": np_, "para_score": round(sp_, 3), "para_status": stp, "status": status,
+                     "stable": status == "STABLE", "correct_orig": no == pr["skill"], "correct_para": np_ == pr["skill"],
+                     "tie": "tie" in (sto, stp), "no_route": "none" in (sto, stp)})
+    tot = {k: sum(r[k] for r in rows) for k in ("stable", "correct_orig", "correct_para", "tie", "no_route")}
+    tot.update(pairs=len(rows), skills=len(descs), scorer=scorer, skipped=len(skipped))
+    return {"summary": tot, "rows": rows, "skipped": skipped}
 
 
 def cmd_stability(a):
-    data = read_json(a.stability)
+    try:
+        with open(a.stability, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError as e:
+        print("cannot read %s: %s" % (a.stability, e))
+        return 2
+    except ValueError as e:
+        print("bad JSON in %s: %s" % (a.stability, e))
+        return 2
     if not isinstance(data, dict) or not data.get("pairs"):
         print("no pairs in %s (want pairs: [{skill, original, paraphrase}] and optional skills: {name: description})" % a.stability)
         return 2
     descs = data.get("skills") or {s["name"]: s["desc"] for s in listed(_catalog(a))}
-    res = stability(descs, data["pairs"], a.scorer)
+    try:
+        res = stability(descs, data["pairs"], a.scorer)
+    except ValueError as e:
+        print("error in %s: %s" % (a.stability, e))
+        return 2
     t = res["summary"]
-    lines = ["%s %-22s orig->%s  para->%s%s" % ("STABLE  " if r["stable"] else "UNSTABLE", r["skill"], r["orig_top"],
-                                              r["para_top"], "  (tie)" if r["tie"] else "") for r in res["rows"]]
-    lines.append("%d skills, %d pairs, scorer %s: stable %d/%d; correct original %d/%d; correct paraphrase %d/%d; ties %d"
+    lines = ["warning: skipped pair for %s (not in the catalog)" % n for n in res["skipped"]]
+    lines += ["%-8s %-22s orig->%s  para->%s" % (r["status"], r["skill"], r["orig_top"] or r["orig_status"].upper(),
+                                                r["para_top"] or r["para_status"].upper()) for r in res["rows"]]
+    lines.append("%d skills, %d pairs, scorer %s: stable %d/%d; correct original %d/%d; correct paraphrase %d/%d; ties %d; no route %d; skipped %d"
                  % (t["skills"], t["pairs"], t["scorer"], t["stable"], t["pairs"], t["correct_orig"], t["pairs"],
-                    t["correct_para"], t["pairs"], t["tie"]))
+                    t["correct_para"], t["pairs"], t["tie"], t["no_route"], t["skipped"]))
     out(res, a.json, lines)
     return 0
 
