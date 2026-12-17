@@ -149,3 +149,10 @@ Newest first. `Track` is subject, tooling, practice, or testing.
 - Track: subject
 - Sources: https://arxiv.org/abs/2607.09197
 - Magnitude: moderate (new check, new authoring rule)
+
+### R-20261217-3 · 2026-12-17 · Skill composition as one plan; sparse priors route best
+- Summary: arXiv 2606.32025 (SkillComposer) predicts which skills, how many and their order jointly with a trained model; its ablation shows a sparse lexical prior beats a dense one, matching tidy.py's TF-IDF conflicts and BM25 parked find. Needs labelled task-to-skill pairs we lack. Seed: parked find --top auto (cut at a score gap), measured on a labelled prompt set plus a held-out set before building.
+- Track: subject
+- Sources: https://arxiv.org/abs/2606.32025
+- Magnitude: minor (backlog seed)
+- Applied: none
