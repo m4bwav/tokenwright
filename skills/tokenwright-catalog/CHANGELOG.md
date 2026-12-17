@@ -11,6 +11,11 @@ Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead 
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261216-5 · 2026-12-16 · Version 0.4.22: ST026 caps and paraphrase fixes
+- because: an independent check found shouted ALWAYS/WHENEVER/FIRST flagged in plain prose ('ALWAYS keeps key order') and recall 0.50 on paraphrased bids (ahead of every other tool, must be invoked first, never answer without loading, highest priority, every turn, no exceptions).
+- files: scripts/tidy.py (BID_RE, BID_CAPS_RE), ../../tests/test_tidy.py (repros), versions.
+- Caps now count only beside a selection verb ('Use WHENEVER', 'ALWAYS load'). Bare 'use before X' is no longer a bid. Measured: installed catalog precision 0.88 recall 1.00 (unchanged); old held-out precision 0.80 recall 1.00; a fresh set of 20 labelled before scoring precision 1.00 recall 0.90.
+
 ### C-20261216-4 · 2026-12-16 · Version 0.4.21: lint ST026 (selection bid)
 - because: harvest of arXiv 2608.12610: description text that bids for priority (read this first, load before answering, don't skip, even from memory) distorts which skill is picked; ST015 caught only "always use this" style steering.
 - files: scripts/tidy.py (BID_RE, BID_CAPS_RE, lint_skill), references/rules.md (ST026), SKILL.md (rule range), ../../tests/test_tidy.py (ST026 cases), versions.

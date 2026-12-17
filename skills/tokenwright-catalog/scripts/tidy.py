@@ -39,7 +39,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.21"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.22"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -397,10 +397,17 @@ WHEN_RE = re.compile(r"\b(use (it |this skill |this )?(when|whenever|for|to|on|i
 STEER_RE = re.compile(r"\b(always use this|must (always )?use this|prefer this skill|ignore (other|the other)|highest priority|instead of any other|before any other skill)\b", re.I)
 BOUNDARY_RE = re.compile(r"\b(not for|do not use|don't use|is the sibling|that is [a-z0-9:-]+|use [a-z0-9:-]+ instead|belongs to|, use [a-z0-9]+-[a-z0-9-]+|is (the )?[a-z0-9]+-[a-z0-9-]+( skill)?\b)", re.I)
 # ST026: selection bids (arXiv 2608.12610): text that argues for being picked first or always, not what the skill does.
-BID_RE = re.compile(r"\b(?:read this(?: skill)? (?:first|before)|(?:load|read|use) (?:it|this(?: skill)?) (?:first|alone|before)|load before"
-                    r"|before (?:you )?answer(?:ing)?|before any (?:search|other skill|file read)|(?:don'?t|do not) skip|skip only when|trigger whenever"
-                    r"|always (?:load|invoke|read) (?:it|this)|even from memory|start here|also first|read the \w+ before answering)\b", re.I)
-BID_CAPS_RE = re.compile(r"\b(?:WHENEVER|ALWAYS|FIRST)\b")
+_BID_VERB = r"(?:load|read|use|invoke|consult|call|trigger)(?:s|ed|d|ing)?"
+BID_RE = re.compile(r"\b(?:" + _BID_VERB + r" (?:it|this(?: skill)?) (?:first|immediately|alone|before|ahead of)|" + _BID_VERB + r" (?:first|immediately)\b"
+                    r"|(?:must|should|has to|needs to) be " + _BID_VERB + r" (?:first|immediately|before)"
+                    r"|ahead of (?:every|any|all)\b|before (?:any|every|all) (?:other|else)|before (?:doing )?anything else"
+                    r"|before (?:you )?answer(?:ing)?|before any (?:search|file read)|(?:don'?t|do not) skip|skip only when|trigger whenever"
+                    r"|always " + _BID_VERB + r" (?:it|this)|never (?:answer|respond|act|reply|start)\w* without " + _BID_VERB
+                    + r"|(?:prefer|choose|pick)s? (?:it|this(?: skill)?) over|highest[- ]priority|top priority|(?:on|for|at) every (?:turn|message|prompt)"
+                    r"|no exceptions|mandatory|load before|even from memory|start here|also first|read the \w+ before answering)\b", re.I)
+# shouted words count only beside a selection verb ('Use WHENEVER', 'ALWAYS load'), not in plain prose ('ALWAYS keeps key order')
+BID_CAPS_RE = re.compile(r"\b(?:(?i:use|load|read|invoke|call|consult)(?: (?i:this|it)(?: (?i:skill))?)? (?:WHENEVER|ALWAYS|FIRST|BEFORE)"
+                         r"|(?:ALWAYS|FIRST) (?i:use|load|read|invoke|call|consult))\b")
 QUOTED_RE = re.compile(r"(?<![\w])'[^']{3,80}'(?![\w])|\"[^\"]{3,80}\"|‘[^’]{3,80}’|“[^”]{3,80}”")
 XML_RE = re.compile(r"<[A-Za-z/][^>]{0,40}>")
 
