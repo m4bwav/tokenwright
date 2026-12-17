@@ -1,4 +1,7 @@
-"""Tests for tidy.py. Run from the repository root: python tests/test_tidy.py"""
+"""Tests for tidy.py. Run from the repository root: python tests/test_tidy.py
+
+StabilityTest: conflicts --stability, from arXiv 2607.09197 (https://arxiv.org/abs/2607.09197).
+"""
 import contextlib
 import io
 import json
