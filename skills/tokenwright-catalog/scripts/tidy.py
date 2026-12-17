@@ -10,6 +10,7 @@ https://github.com/future-agi/omega (Apache-2.0); no code copied.
   python tidy.py scan      [--agent A] [--project P] [--json]         the catalog the agent loads, with cost
   python tidy.py lint      [SKILL_DIR ...] [--agent A] [--json]       rule check of descriptions (all when none given)
   python tidy.py conflicts [--agent A] [--threshold 0.45] [--json]    similar pairs, shared words and triggers, a boundary clause
+  python tidy.py conflicts --stability PAIRS.json [--scorer overlap|idf]   does a reworded prompt still route the same
   python tidy.py triggers  SKILL_DIR                                  the trigger phrases and terms a description carries
   python tidy.py check     SKILL_DIR (--new FILE | --desc TEXT)       a proposed description: lint, lost triggers, similarity before/after
   python tidy.py apply     SKILL_DIR (--new FILE | --desc TEXT)       write it into the front matter (backup first; refuses on errors)
@@ -39,7 +40,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.24"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.25"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -1684,6 +1685,93 @@ def cmd_conflicts(a):
     return 0
 
 
+# Routing stability (arXiv 2607.09197): a router is only meaningful if a reworded request still lands on the same
+# skill. The overlap scorer mirrors evergreen's trigger_score (share of prompt words found in the description).
+ROUTE_STOP = frozenset("a an and are as at be but by can do does for from had has have how i if in into is it its of "
+                       "on or so than that the then there these this those to was were what when where which while who "
+                       "why will with not no".split())
+ROUTE_CODE_RE = re.compile(r"[a-z0-9]+(?:[._:/\\-][a-z0-9]+)+")
+
+
+def route_stem(w, min_stem=3):
+    if len(w) <= min_stem or not w.isalpha():
+        return w
+    if w.endswith("ies") and len(w) - 3 >= min_stem - 1:
+        w = w[:-3] + "y"
+    elif w.endswith("es") and w[:-2].endswith(("s", "x", "z", "ch", "sh")) and len(w) - 2 >= min_stem:
+        w = w[:-2]
+    elif w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        w = w[:-1]
+    if w.endswith("ied") and len(w) - 3 >= min_stem - 1:
+        w = w[:-3] + "y"
+    else:
+        for suf in ("ing", "ed"):
+            if w.endswith(suf) and len(w) - len(suf) >= min_stem:
+                w = w[:-len(suf)]
+                if len(w) > min_stem and w[-1] == w[-2] and w[-1] not in "lsz":
+                    w = w[:-1]
+                break
+    return w[:-1] if len(w) > min_stem and w.endswith("e") else w
+
+
+def route_words(text):
+    low = text.lower()
+    toks = ROUTE_CODE_RE.findall(low)
+    toks += [route_stem(w) for w in re.findall(r"[a-z0-9]+", low) if len(w) > 1 and w not in ROUTE_STOP]
+    return set(toks)
+
+
+def route_ranker(descs, scorer="overlap"):
+    """descs: {name: description}. Returns rank(prompt) -> [(score, name), ...] best first."""
+    words = {n: route_words(d) for n, d in descs.items()}
+    df = {}
+    for ws in words.values():
+        for w in ws:
+            df[w] = df.get(w, 0) + 1
+    n = len(words)
+
+    def weight(w):
+        return math.log((n + 1.0) / (df.get(w, 0) + 1.0)) + 1.0 if scorer == "idf" else 1.0
+
+    def rank(prompt):
+        p = route_words(prompt)
+        total = sum(weight(w) for w in p) or 1.0
+        return sorted(((sum(weight(w) for w in p & ws) / total, name) for name, ws in words.items()), reverse=True)
+    return rank
+
+
+def stability(descs, pairs_, scorer="overlap"):
+    rank = route_ranker(descs, scorer)
+    rows = []
+    for pr in pairs_:
+        ro, rp = rank(pr["original"]), rank(pr["paraphrase"])
+        top_o, top_p = ro[0][1], rp[0][1]
+        rows.append({"skill": pr["skill"], "orig_top": top_o, "orig_score": round(ro[0][0], 3),
+                     "para_top": top_p, "para_score": round(rp[0][0], 3),
+                     "stable": top_o == top_p, "correct_orig": top_o == pr["skill"], "correct_para": top_p == pr["skill"],
+                     "tie": (len(ro) > 1 and ro[0][0] == ro[1][0]) or (len(rp) > 1 and rp[0][0] == rp[1][0])})
+    tot = {k: sum(r[k] for r in rows) for k in ("stable", "correct_orig", "correct_para", "tie")}
+    tot.update(pairs=len(rows), skills=len(descs), scorer=scorer)
+    return {"summary": tot, "rows": rows}
+
+
+def cmd_stability(a):
+    data = read_json(a.stability)
+    if not isinstance(data, dict) or not data.get("pairs"):
+        print("no pairs in %s (want pairs: [{skill, original, paraphrase}] and optional skills: {name: description})" % a.stability)
+        return 2
+    descs = data.get("skills") or {s["name"]: s["desc"] for s in listed(_catalog(a))}
+    res = stability(descs, data["pairs"], a.scorer)
+    t = res["summary"]
+    lines = ["%s %-22s orig->%s  para->%s%s" % ("STABLE  " if r["stable"] else "UNSTABLE", r["skill"], r["orig_top"],
+                                              r["para_top"], "  (tie)" if r["tie"] else "") for r in res["rows"]]
+    lines.append("%d skills, %d pairs, scorer %s: stable %d/%d; correct original %d/%d; correct paraphrase %d/%d; ties %d"
+                 % (t["skills"], t["pairs"], t["scorer"], t["stable"], t["pairs"], t["correct_orig"], t["pairs"],
+                    t["correct_para"], t["pairs"], t["tie"]))
+    out(res, a.json, lines)
+    return 0
+
+
 def cmd_triggers(a):
     sk = _catalog(a)
     s = _find(sk, a.skill)
@@ -2049,7 +2137,9 @@ def main(argv=None):
     p.set_defaults(fn=cmd_lint)
     pc = common(sp.add_parser("conflicts", help="similar pairs with shared words, the newer side and a boundary clause"))
     pc.add_argument("--heads", action="store_true", help="with --json, return {pairs, name_heads}")
-    pc.set_defaults(fn=cmd_conflicts)
+    pc.add_argument("--stability", metavar="PAIRS_JSON", help="route each original and paraphrased prompt; report stable, correct, ties")
+    pc.add_argument("--scorer", default="overlap", choices=["overlap", "idf"], help="with --stability: word share, or IDF-weighted share")
+    pc.set_defaults(fn=lambda a: cmd_stability(a) if a.stability else cmd_conflicts(a))
     p = common(sp.add_parser("triggers", help="trigger phrases and key terms of one skill"))
     p.add_argument("skill")
     p.set_defaults(fn=cmd_triggers)

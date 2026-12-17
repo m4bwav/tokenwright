@@ -11,6 +11,11 @@ Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead 
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261217-3 · 2026-12-17 · Version 0.4.25: conflicts --stability (paraphrase routing)
+- because: harvest arXiv 2607.09197 (R-20261217-2): routing is only meaningful if it stays stable when the request is reworded.
+- files: scripts/tidy.py (route_words, route_ranker, stability, cmd_stability, conflicts --stability/--scorer), references/stability-seed.json, SKILL.md (Step 1 lint note and command), ../../evals/fixtures/stability-heldout.json, ../../tests/test_tidy.py (test_stability_seed_reproduces_reader), versions.
+- Measured on the seed (36 skills, 13 pairs): overlap scorer correct 11/13 on originals, 5/13 on paraphrases, stable 5/13, ties 7 (reproduces the reader's script). An IDF-weighted scorer tried as the fix: 11/13, 4/13, stable 4/13, ties 2; no gain, so overlap stays default. Held out (8 new pairs, other skills, run once): correct 8/8 original, 4/8 paraphrase, stable 4/8, ties 5.
+
 ### C-20261217-2 · 2026-12-17 · Version 0.4.24: startup --reasons scores whole bullets
 - because: an independent check on three fresh instruction files (52 rules, 21 with a reason) found precision 0.88, recall 0.33 and three bugs: a reason on an indented continuation line was not joined to its bullet, wrapped lines counted as separate rules, and ~~~ fences were parsed.
 - files: scripts/tidy.py (rule_lines), ../../tests/test_tidy.py (test_reasons_join_continuations_and_skip_tilde_fences), versions.

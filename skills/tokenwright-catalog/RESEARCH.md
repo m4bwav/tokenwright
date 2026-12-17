@@ -143,3 +143,9 @@ Newest first. `Track` is subject, tooling, practice, or testing.
 - Sources: https://arxiv.org/abs/2607.17598
 - Magnitude: minor (confirms an existing rule)
 - Applied: none
+
+### R-20261217-2 · 2026-12-17 · Routing should survive a reworded request
+- Summary: arXiv 2607.09197 ("When Is Routing Meaningful") argues a router is only meaningful if its choice holds when the query is paraphrased. On a 36-skill snapshot with word-overlap routing, 13 trigger prompts routed correctly 11/13, their hand-written paraphrases 5/13; 8 held-out pairs 8/8 and 4/8. Word overlap rewards prompts that echo the description, so trigger tests written from the description overstate routing. Led to `conflicts --stability` and the lint note to keep one low-overlap trigger prompt per skill.
+- Track: subject
+- Sources: https://arxiv.org/abs/2607.09197
+- Magnitude: moderate (new check, new authoring rule)
