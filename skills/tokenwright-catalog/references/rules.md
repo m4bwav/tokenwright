@@ -19,6 +19,7 @@
 | ST013 | warn | more than 12 quoted trigger phrases | skill-creator (no ever-expanding query lists), skillscheck keyword stuffing |
 | ST014 | info | first sentence opens generically ("This skill", "Helps") | Claude Code and Codex: key use case first |
 | ST015 | warn | steering phrases ("always use this", "prefer this skill") | arXiv 2609.02035: shaping moves selection 15% to 64% |
+| ST026 | warn | selection bids outside quoted user phrases ("read this first", "load before answering", "don't skip", "skip only when", "even from memory", "start here", a shouted WHENEVER or ALWAYS) | arXiv 2608.12610: descriptions that bid for priority distort skill selection; say what and when instead |
 | ST016 | warn | body over 500 lines or about 5K tokens (at 2.3 chars a token, ~11.5K chars) | spec guidance; move detail to references/ |
 | ST017 | error | `compatibility` over 500 chars | spec |
 | ST018 | info | triggers kept in `when_to_use` | only Claude Code reads it |

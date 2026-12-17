@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# changed: harvestwright: 2608.12610 https://arxiv.org/abs/2608.12610 tier - 2026-12-16 (ST026 bid)
 """tidy.py (tokenwright-catalog, formerly skill-tidy): keep an agent's skill catalog cheap and unambiguous.
 
 Standard library only (Python 3.8+), Windows, macOS and Linux. Every rule and number cites its evidence in
@@ -38,7 +39,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.20"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.21"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -395,6 +396,11 @@ VAGUE_RE = re.compile(r"\b(helps with|various|stuff|things|and more|etc\.?|gener
 WHEN_RE = re.compile(r"\b(use (it |this skill |this )?(when|whenever|for|to|on|if|at|before|after|during|while)|trigger(s|ed)? (when|on)|when the user|invoke when)\b", re.I)
 STEER_RE = re.compile(r"\b(always use this|must (always )?use this|prefer this skill|ignore (other|the other)|highest priority|instead of any other|before any other skill)\b", re.I)
 BOUNDARY_RE = re.compile(r"\b(not for|do not use|don't use|is the sibling|that is [a-z0-9:-]+|use [a-z0-9:-]+ instead|belongs to|, use [a-z0-9]+-[a-z0-9-]+|is (the )?[a-z0-9]+-[a-z0-9-]+( skill)?\b)", re.I)
+# ST026: selection bids (arXiv 2608.12610): text that argues for being picked first or always, not what the skill does.
+BID_RE = re.compile(r"\b(?:read this(?: skill)? (?:first|before)|(?:load|read|use) (?:it|this(?: skill)?) (?:first|alone|before)|load before"
+                    r"|before (?:you )?answer(?:ing)?|before any (?:search|other skill|file read)|(?:don'?t|do not) skip|skip only when|trigger whenever"
+                    r"|always (?:load|invoke|read) (?:it|this)|even from memory|start here|also first|read the \w+ before answering)\b", re.I)
+BID_CAPS_RE = re.compile(r"\b(?:WHENEVER|ALWAYS|FIRST)\b")
 QUOTED_RE = re.compile(r"(?<![\w])'[^']{3,80}'(?![\w])|\"[^\"]{3,80}\"|‘[^’]{3,80}’|“[^”]{3,80}”")
 XML_RE = re.compile(r"<[A-Za-z/][^>]{0,40}>")
 
@@ -480,6 +486,10 @@ def lint_skill(s, catalog=None, sim_threshold=0.45):
     first = re.split(r"(?<=[.!?])\s", desc.strip(), maxsplit=1)[0]
     if re.match(r"^(this skill|a skill|skill (for|to)|helps|helper|utility|tool (for|to))\b", first, re.I):
         add(("ST014", "info", "the first sentence opens generically; put the key use case and its trigger words first (Claude Code, Codex: front-load)"))
+    plain = QUOTED_RE.sub(" ", desc)  # the user's quoted words ('read this first') are triggers, not bids
+    bid = BID_RE.search(plain) or BID_CAPS_RE.search(plain)
+    if bid:
+        add(("ST026", "warn", "selection bid ('%s'); say what the skill does and when, not how hard to pick it (arXiv 2608.12610)" % bid.group(0)))
     if STEER_RE.search(desc):
         add(("ST015", "warn", "steering text ('%s'); descriptions should describe, not push selection (arXiv 2609.02035)" % STEER_RE.search(desc).group(0)))
     if s["body_lines"] > 500 or est_tokens(s["body_chars"]) > 5000:
