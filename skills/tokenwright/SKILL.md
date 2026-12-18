@@ -58,7 +58,7 @@ The report names each sink by its kind of waste, after lean manufacturing ([refe
 
 ## tw.py commands
 
-`scripts/tw.py`: `changed <paths>` before a re-read (prints `unchanged` or a diff); `score [transcript]` after a session that felt expensive (ranks sinks, cache hit rate); `estimate <paths>` before loading files; `repeats` finds sequences worth a script; `skill <dir>` costs a skill; `usage`, `meter`, `note`, `crush` (triage big JSON or logs) and `catalog` (tidy.py). Flags and details: [references/tw-commands.md](references/tw-commands.md). Token counts are estimates: rank with them, do not bill.
+`scripts/tw.py`: `changed <paths>` before a re-read (prints `unchanged` or a diff); `score [transcript]` after a session that felt expensive (ranks sinks, cache hit rate); `estimate <paths>` before loading files; `repeats` finds sequences worth a script; `media` ranks image, audio and big-output tokens across sessions by offload kind; `skill <dir>` costs a skill; `usage`, `meter`, `note`, `crush` (triage big JSON or logs) and `catalog` (tidy.py). Flags and details: [references/tw-commands.md](references/tw-commands.md). Token counts are estimates: rank with them, do not bill.
 
 ## Claude Code levers
 

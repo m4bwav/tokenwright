@@ -15,7 +15,7 @@ Updated 2026-11-17 (after grind session 24). Status: in progress (improvement gr
 
 ## Local offload
 
-Started 2026-12-17. Status: planned, no session run yet. Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan and ranked candidates: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md). First pick: milestone 1, `tw.py score --media`.
+Started 2026-12-17. Status: milestone 1 done (0.4.28, `tw.py media`). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); measurement and re-ranked order: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md). Text outputs cost ~4x all images; STT saves nothing directly. Next pick: split big file reads by later edit, then wire local-delegate into big-shell-output triage with an A/B. Grind ledger items not yet added.
 
 ## The improvement grind
 

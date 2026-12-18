@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261217-10 · 2026-12-17 · `tw.py media` measures what local offload could save (0.4.28)
+- because: local-offload plan milestone 1 ([plan](../../ai-docs/plans/2026-12-17-local-offload-plan.md)): the build order needed numbers, not guesses.
+- files: scripts/tw.py, references/tw-commands.md, tests
+- New `tw.py media [--days N] [--root DIR] [--json]` sums image tokens (by header size, per origin: image reads, contact sheets, screenshots, pasted), audio/video commands, and text outputs over 20k chars by tool, across every transcript in the window. Prints aggregates only. `image_size` also reads bytes.
+
 ### C-20261217-9 · 2026-12-17 · Installable in Claude Desktop (0.4.27)
 - because: Claude Desktop's plugin upload refused the plugin: "Plugin description must be at most 500 characters" (it was 563), and GitHub's source zip wraps everything in a top folder, so the uploader found no `.claude-plugin/plugin.json` at the archive root.
 - files: plugin.json, .claude-plugin/plugin.json, .claude-plugin/marketplace.json, scripts/pack.py

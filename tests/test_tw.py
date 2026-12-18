@@ -759,3 +759,29 @@ class Usage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MediaTest(unittest.TestCase):
+    def test_media_counts_images_and_big_output(self):
+        import base64
+        png = bytes.fromhex("89504e470d0a1a0a0000000d49484452") + (750).to_bytes(4, "big") + (100).to_bytes(4, "big") + b"\0" * 8
+        img = {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                           "data": base64.b64encode(png).decode()}}
+        recs = [
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "a", "name": "Read", "input": {"file_path": "x/contact_sheet.png"}},
+                {"type": "tool_use", "id": "b", "name": "Bash", "input": {"command": "ffmpeg -i in.mp4 out.wav"}}]}},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "a", "content": [img]},
+                {"type": "tool_result", "tool_use_id": "b", "content": "x" * 30000}]}},
+            {"type": "user", "message": {"content": [img]}},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "p").mkdir()
+            Path(d, "p", "s.jsonl").write_text("".join(line(r) for r in recs), encoding="utf-8")
+            data = json.loads(run("media", "--root", d, "--json"))
+        kinds = {k["kind"]: k for k in data["kinds"]}
+        self.assertEqual(kinds["contact sheet (rank)"]["tokens"], 100)
+        self.assertEqual(kinds["pasted image (caption/ocr)"]["count"], 1)
+        self.assertEqual(kinds["audio/video command (stt/frames)"]["count"], 1)
+        self.assertEqual(kinds["big text: shell output (triage)"]["tokens"], tw.tokens(30000))

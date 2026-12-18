@@ -33,6 +33,7 @@ if sys.argv[1:2] == ["hook"] and os.environ.get("TOKENWRIGHT_HOOKS", "").lower()
     sys.exit(0)   # off by default: leave before the imports below, so an idle hook costs one bare interpreter start
 import argparse
 import hashlib
+import io
 import json
 import math
 import re
@@ -41,7 +42,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.27"
+VERSION = "0.4.28"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -73,7 +74,7 @@ def image_size(path):
     le = lambda b: int.from_bytes(b, "little")
     be = lambda b: int.from_bytes(b, "big")
     try:
-        with open(path, "rb") as f:
+        with (io.BytesIO(path) if isinstance(path, (bytes, bytearray)) else open(path, "rb")) as f:
             h = f.read(32)
             if h[:8] == bytes.fromhex("89504e470d0a1a0a") and h[12:16] == b"IHDR":
                 w, ht = be(h[16:20]), be(h[20:24])
@@ -126,6 +127,126 @@ def image_tokens(path):
     the research notes state no size at which a host downsizes, so a very large image is overestimated."""
     wh = image_size(path)
     return int(math.ceil(wh[0] * wh[1] / IMAGE_PX_PER_TOKEN)) if wh else None
+
+
+# ---------------------------------------------------------------- media (offload measurement)
+
+AUDIO_VIDEO_EXT = (".mp3", ".wav", ".flac", ".m4a", ".ogg", ".opus", ".mp4", ".mkv", ".webm", ".mov", ".avi")
+_SHOT_TOOL = re.compile(r"screenshot|screen_capture|computer|capture_plugin_gui|desk", re.I)
+_SHEET = re.compile(r"sheet|contact|grid|montage|compare|side.?by|takes?[_-]", re.I)
+_MEDIA_CMD = re.compile(r"whisper|yt-dlp|ffmpeg|ffprobe|tesseract|ocr", re.I)
+
+
+def _b64_image_tokens(src):
+    """Tokens of a base64 image block, by its decoded header; a full-size image when it cannot be parsed."""
+    import base64
+    data = (src or {}).get("data") or ""
+    try:
+        wh = image_size(base64.b64decode(data[:400000] + "=" * (-len(data[:400000]) % 4)))
+    except ValueError:
+        wh = None
+    return int(math.ceil(wh[0] * wh[1] / IMAGE_PX_PER_TOKEN)) if wh else IMAGE_TOKENS
+
+
+def _images_in(c):
+    """Token cost of every image block inside a content value."""
+    if isinstance(c, list):
+        return [t for x in c for t in _images_in(x)]
+    if isinstance(c, dict):
+        if c.get("type") == "image":
+            return [_b64_image_tokens(c.get("source"))]
+        return _images_in(c.get("content"))
+    return []
+
+
+def media_kind(name, inp):
+    """The offload kind a tool call that returned an image or big text would map to."""
+    fp = str(inp.get("file_path") or inp.get("path") or "")
+    if _SHOT_TOOL.search(name):
+        return "screenshot (ocr/caption)"
+    if fp and _SHEET.search(Path(fp).name):
+        return "contact sheet (rank)"
+    if fp:
+        return "image read (caption/rank)"
+    return "other image (%s)" % name
+
+
+def media_scan(path):
+    """Counter of offload kind -> [count, tokens] for one transcript: images by origin, audio/video
+    handling commands, and big text outputs by tool."""
+    uses, agg = {}, defaultdict(lambda: [0, 0])
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if '"image"' not in line and '"tool_use"' not in line and '"tool_result"' not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            msg = rec.get("message") if isinstance(rec, dict) else None
+            content = msg.get("content") if isinstance(msg, dict) else None
+            if not isinstance(content, list):
+                continue
+            for c in content:
+                if not isinstance(c, dict):
+                    continue
+                t = c.get("type")
+                if t == "tool_use":
+                    inp = c.get("input") if isinstance(c.get("input"), dict) else {}
+                    uses[c.get("id")] = (c.get("name", "?"), inp)
+                    cmd = str(inp.get("command") or "")
+                    blob = cmd + " " + str(inp.get("file_path") or "")
+                    if _MEDIA_CMD.search(cmd) or blob.lower().rstrip().endswith(AUDIO_VIDEO_EXT) or any(
+                            e + " " in blob.lower() or e + '"' in blob.lower() for e in AUDIO_VIDEO_EXT):
+                        agg["audio/video command (stt/frames)"][0] += 1
+                elif t == "image" and rec.get("type") == "user":
+                    agg["pasted image (caption/ocr)"][0] += 1
+                    agg["pasted image (caption/ocr)"][1] += _b64_image_tokens(c.get("source"))
+                elif t == "tool_result":
+                    name, inp = uses.get(c.get("tool_use_id"), ("?", {}))
+                    imgs = _images_in(c.get("content"))
+                    if imgs:
+                        k = media_kind(name, inp)
+                        agg[k][0] += len(imgs)
+                        agg[k][1] += sum(imgs)
+                    else:
+                        n = len(_content_text(c.get("content")))
+                        if n >= BIG_OUTPUT_CHARS:
+                            k = "big text: " + ("web page (summarize)" if "fetch" in name.lower() or "web" in name.lower()
+                                                else "shell output (triage)" if name in ("Bash", "PowerShell")
+                                                else "file read (search)" if name == "Read" else "other tool (triage)")
+                            agg[k][0] += 1
+                            agg[k][1] += tokens(n)
+    return agg
+
+
+def cmd_media(a):
+    """Rank offload kinds across sessions by tokens; aggregates only, no transcript content."""
+    import time as _t
+    root = Path(a.root) if a.root else Path.home() / ".claude" / "projects"
+    cutoff = _t.time() - a.days * 86400
+    files = [p for p in root.rglob("*.jsonl") if p.stat().st_mtime >= cutoff]
+    total, sessions = defaultdict(lambda: [0, 0, 0]), 0
+    for p in files:
+        agg = media_scan(p)
+        sessions += 1
+        for k, (n, t) in agg.items():
+            total[k][0] += n
+            total[k][1] += t
+            total[k][2] += 1
+    rows = sorted(total.items(), key=lambda kv: -kv[1][1])
+    if a.json:
+        out(json.dumps({"days": a.days, "transcripts": sessions,
+                        "kinds": [{"kind": k, "count": n, "tokens": t, "transcripts": s} for k, (n, t, s) in rows]},
+                       indent=1))
+        return 0
+    out("media and big-output tokens over %d transcripts (last %d days); entered context once, carried after" % (
+        sessions, a.days))
+    for k, (n, t, s) in rows:
+        out("  %-38s %7d items  ~%9d tokens  in %d transcripts" % (k, n, t, s))
+    if not rows:
+        out("  none found")
+    return 0
 
 
 # ---------------------------------------------------------------- changed
@@ -1295,6 +1416,11 @@ def main(argv=None):
     s.add_argument("--window", type=int, default=0, metavar="N",
                    help="replay the session as if it compacted at N context tokens")
     s.set_defaults(fn=cmd_score)
+    s = sub.add_parser("media", help="rank image, audio and big-output tokens across sessions by offload kind")
+    s.add_argument("--days", type=int, default=60)
+    s.add_argument("--root", help="transcript folder (default ~/.claude/projects)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_media)
     s = sub.add_parser("repeats", help="command sequences repeated across sessions")
     s.add_argument("transcripts", nargs="*")
     s.add_argument("--last", type=int, default=30, help="with no paths, scan the newest N transcripts")
