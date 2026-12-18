@@ -194,3 +194,10 @@ Checked a third-party top-ten list of token habits (Mark pasted it, 2026-11-01) 
 
 ### R-20261031-8 · practice · magnitude 0.1
 Huyen, *AI Engineering* (ch. 5, 6, 10): lost-in-the-middle placement, memory as a hierarchy by frequency of use, exact result caching over semantic caching. Paraphrased in the book-learnings notes, not in this repository.
+
+### R-20261218-1 · 2026-12-18 · Re-Reading Is Not Free: Token Traces and Cache-Aware Energy Estimation for LLM Agents in Software Engineering
+- Summary: Across ~1 billion tokens from 42 real coding sessions, cached-context reads were 94.8% of all tokens (about 260 cached tokens read per generated token) and context grew 5.3-fold over a session versus 1.4-fold within a task. Output-based cost estimators undercount by about 25x. For tokenwright: rank session cost by cached re-read volume and context growth across tasks, and recommend fresh sessions between tasks rather than trimming output.
+- Track: subject
+- Sources: https://arxiv.org/abs/2611.20873
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b1-keepers.json)
