@@ -15,12 +15,11 @@ Updated 2026-11-17 (after grind session 24). Status: in progress (improvement gr
 
 ## Local offload
 
-Started 2026-12-17. Status: in progress, session 7 done (two kill tests, both ruled out: R-20261217-8, -9). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); numbers and verdicts: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md) (R-20261217-1 to -9).
-- Big text output costs ~4x all images. Big shell output (~9.7M/60d) by intent: doc/state load 41%, book/paper reading 32%, triage-able rest ~2.6M.
-- Start docs: HANDOFF.md is the bloat. everlast PR [#57](https://github.com/m4bwav/everlast/pull/57) adds a ~8000-token HANDOFF cap to `everlast.py lint` and the SessionStart hook. Waits on owner review (ledger ga509e1).
-- Ruled out: STT as a direct saver; local triage for saved tool-results re-reads; general triage as a ~16M target; a local model for start docs; a large captions/OCR build; local extract triage of big shell output (recall 0.60 of facts the agent used, ~70 s each); embedding top-20% search over big file reads (recall 0.42, 7/16 kept nothing). Lesson: for text, exact narrowing (grep, head_limit, offset/limit, `tw.py` diff) beats any local summary.
-- Models (R-20261217-7): OCR uses Windows Ollama qwen3-vl:8b with `think: false` (the 4b returns empty output). Embeddings: qwen3-embedding:4b. `delegate.py extract` needs `--model gemma4:12b-mlx` and a timeout; the default qwen3-coder:30b route hung.
-- Left in the ledger (`--area offload`), all low: g070a51 take ranking for contact sheets (creative picks: stop point until an agreement test), g11d772 STT as feeder only, g2af5b5 long-shot per-chapter book notes (agreement test first). Next session: one cheap agreement test for g2af5b5 or g070a51; if both fail, set `Local offload: finished`.
+Local offload: finished (2026-12-17, session 8). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); numbers and verdicts: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md) (R-20261217-1 to -10).
+- Shipped: `tw.py media` (0.4.28 to 0.4.32), `tw.py startdocs` (0.4.31). Big text output costs ~4x all images.
+- Ruled out with numbers: STT as a direct saver, local triage of tool-results re-reads, local start-doc summaries, a large captions/OCR build, local extract triage of big shell output (recall 0.60), embedding search over big file reads (recall 0.42), local per-chapter book notes (recall 0.67). For text, exact narrowing (grep, head_limit, offset/limit, `tw.py` diff) beats any local summary.
+- Models (R-20261217-7): OCR via Windows Ollama qwen3-vl:8b with `think: false`; embeddings qwen3-embedding:4b; `delegate.py` needs `--model gemma4:12b-mlx` and a timeout (qwen3-coder:30b hangs).
+- Waits on the owner: everlast PR [#57](https://github.com/m4bwav/everlast/pull/57) (HANDOFF cap, ledger ga509e1); g070a51 take ranking for contact sheets (a creative-picks stop point; its agreement test needs his past picks). g11d772 STT stays feeder-only.
 
 ## The improvement grind
 

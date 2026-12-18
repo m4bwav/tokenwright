@@ -66,3 +66,8 @@ Date: 2026-12-17. Command: `tw.py media --days 60` over the owner's transcripts 
 - Sample: 16 of 99 big Read results (>= 20 KB, file not edited later in the session, not saved tool output; last 60 days, seed 7) where the agent's next turns reused identifiers from the file. Query = the agent's last text before the Read. qwen3-embedding:4b on the Mac, 1500-char chunks, keep the top 20% by cosine.
 - Results: mean recall 0.42 of the reused identifiers; 7 of 16 kept none of them. 6 to 22 s per file to embed.
 - Verdict: ruled out. Keeping 20% would drop most of what the agent went on to use, so it would re-read anyway. The working route stays exact narrowing (Grep, Read with offset/limit, `tw.py` diff). g6007d0 closed.
+
+## R-20261217-10 · Local per-chapter book notes fail the agreement test
+- Test: two chapters of a public-domain book (Giles, The Art of War, chapters II and III, 9 and 13 KB with commentary). gemma4:12b-mlx on the Mac through `delegate.py summarize` (16 to 18 s each, run inside a timeout) listed the chapter's main lessons; the reference was the agent's own list (9 points per chapter), each checked against the text.
+- Results: recall 5/9 on chapter II (3 of 8 lines restated one point) and 7/9 on chapter III, which dropped the chapter's most quoted line ("know the enemy and know yourself"). Pooled 12/18 = 0.67.
+- Verdict: ruled out. At 0.67 the agent would still read the chapter to catch what was missed, so the notes save nothing. Book harvests keep the agent reading, narrowed by chapter with readwright. g2af5b5 closed.
