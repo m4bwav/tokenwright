@@ -14,8 +14,8 @@
   "topic": "Agent Skills description quality and selection conflicts, skill catalog listing budgets and token cost per host (Claude Code, Codex, Copilot, Cursor), and startup-context trimming",
   "tier": "fast",
   "interval_days": 5.19,
-  "last_checked": "2026-11-15",
-  "next_due": "2026-11-21",
+  "last_checked": "2026-12-18",
+  "next_due": "2026-12-23",
   "verify_at_use": false,
   "volatile_claims": [
     "Parking-lot design (inline index in always-read instruction files, groups of 8 or fewer) rests on one vendor eval (Vercel 2026-01-27) and routing research; no study tests an index line format",
@@ -24,7 +24,7 @@
   "contradiction": null,
   "events": [],
   "streak": {
-    "quiet": 1,
+    "quiet": 0,
     "pinned_min": 0,
     "pinned_max": 0,
     "vau_quiet": 0
@@ -71,12 +71,18 @@
       "m": 0.0,
       "interval_after": 5.19,
       "note": "quiet; cost: searches ~3 · fetches ~1 · tool calls ~6"
+    },
+    {
+      "date": "2026-12-18",
+      "m": 0.15,
+      "interval_after": 5.19,
+      "note": "quiet 2026-12-18: CC to 2.1.349 no budget change, routing-model papers, more linters; cost: searches 4 · fetches 2 · tool calls 12"
     }
   ],
   "counts": {
     "learnings": 0,
     "changes": 4,
-    "research": 10,
+    "research": 11,
     "tests": 6
   },
   "consolidate_every": 25,
