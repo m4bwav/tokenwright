@@ -826,3 +826,27 @@ class MediaTest(unittest.TestCase):
         self.assertEqual(kinds["big text: shell output, doc/state load (trim docs)"], 1)
         self.assertEqual(kinds["big text: shell output, book/paper reading (needed whole)"], 1)
         self.assertEqual(kinds["big text: shell output (triage)"], 1)
+
+
+class StartDocsTest(unittest.TestCase):
+    def test_flags_big_doc_and_names_biggest_section(self):
+        with tempfile.TemporaryDirectory() as d:
+            small = Path(d) / "AGENTS.md"
+            small.write_text("# A\n\nshort\n", encoding="utf-8")
+            big = Path(d) / "HANDOFF.md"
+            big.write_text("# H\n\n## Tiny\nx\n\n## Huge\n" + "word " * 8000 + "\n## Mid\n" + "w " * 500, encoding="utf-8")
+            o = run("startdocs", str(small), str(big), "--warn", "5000", "--json")
+            rows = {Path(r["path"]).name: r for r in json.loads(o)["docs"]}
+            self.assertEqual(rows["AGENTS.md"]["flag"], "ok")
+            self.assertEqual(rows["HANDOFF.md"]["flag"], "warn")
+            self.assertEqual(rows["HANDOFF.md"]["sections"][0]["heading"], "## Huge")
+
+    def test_spill_flag_and_default_discovery(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "ai-docs" / "plans").mkdir(parents=True)
+            (Path(d) / "ai-docs" / "plans" / "x-continue-prompt.md").write_text("a" * 120000, encoding="utf-8")
+            (Path(d) / "AGENTS.md").write_text("hi", encoding="utf-8")
+            o = run("startdocs", "--root", d, "--json")
+            rows = {Path(r["path"]).name: r["flag"] for r in json.loads(o)["docs"]}
+            self.assertEqual(rows["x-continue-prompt.md"], "spill")
+            self.assertEqual(rows["AGENTS.md"], "ok")

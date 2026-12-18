@@ -37,3 +37,9 @@ Date: 2026-12-17. Command: `tw.py media --days 60` over the owner's transcripts 
 - Scratch/temp reads: book/paper text ~1.6M (48%) plus unnamed `.txt` ~1.5M, which the name sample shows is mostly the same (section dumps, numbered chapter parts).
 - Verdict: general local triage targets ~2.6M per 60 days, not ~16M. g0eb3f1 (wire local-delegate triage + A/B) drops to value 3. The largest cheap fix is smaller start-of-session docs: sessions cat several large .md files whole (~3.9M), the same lesson as the oversized continue prompt in R-20261217-3. Book/paper reading is the job itself; only a local per-chapter note pass with an agreement test could touch it (long shot).
 - Shipped: `tw.py media` 0.4.30 splits big shell output into these three intents so later runs carry the split.
+
+## R-20261217-5 · HANDOFF.md is the start doc that bloats
+- `tw.py startdocs` (0.4.31) over every project with `ai-docs/` under the projects folder (163 folders including worktrees; 1000 docs: AGENTS, CLAUDE, HANDOFF, INDEX, continue prompts, SKILL.md files).
+- HANDOFF.md: 154 files, 36 flagged (27 over 8000 tokens, 9 over 25000, the largest ~96k). Flagged HANDOFFs total ~0.89M tokens per full load; the 118 unflagged ones total ~0.21M.
+- Other start docs: 21 of 846 flagged (mostly big SKILL.md files, one over 25000). Continue prompts are all small: the cost seen in R-20261217-4 comes from HANDOFF state, not from the prompts.
+- So the saver is keeping HANDOFF short (state only, history to `ai-docs/log/`), checked at hand-over. Not a local-model job: no offload needed.

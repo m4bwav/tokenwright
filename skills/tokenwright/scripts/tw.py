@@ -42,7 +42,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.30"
+VERSION = "0.4.31"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -979,6 +979,52 @@ def cmd_estimate(a):
     return 0
 
 
+# ---------------------------------------------------------------- startdocs
+
+READ_SPILL_TOKENS = 25000   # a whole-file Read over this fails or spills to disk
+STARTDOC_WARN_TOKENS = 8000  # a doc every session loads whole should stay under this
+STARTDOC_GLOBS = ("AGENTS.md", "CLAUDE.md", "ai-docs/HANDOFF.md", "ai-docs/INDEX.md",
+                  "ai-docs/plans/*continue-prompt*.md", "skills/*/SKILL.md")
+
+
+def _doc_sections(text):
+    secs, head, start = [], "(top)", 0
+    lines = text.splitlines(keepends=True)
+    pos = 0
+    for ln in lines:
+        if ln.startswith("## "):
+            secs.append((head, pos - start))
+            head, start = ln.strip(), pos
+        pos += len(ln)
+    secs.append((head, pos - start))
+    return sorted(({"heading": h, "tokens": tokens(n)} for h, n in secs if n), key=lambda x: -x["tokens"])
+
+
+def cmd_startdocs(a):
+    paths = list(a.paths)
+    if not paths:
+        root = Path(a.root)
+        for g in STARTDOC_GLOBS:
+            paths += sorted(str(p) for p in root.glob(g) if p.is_file())
+    docs = []
+    for p in paths:
+        text = Path(p).read_text(encoding="utf-8", errors="replace")
+        t = tokens(len(text))
+        flag = "spill" if t > READ_SPILL_TOKENS else "warn" if t > a.warn else "ok"
+        docs.append({"path": p, "tokens": t, "flag": flag,
+                     "sections": _doc_sections(text)[:3] if flag != "ok" else []})
+    docs.sort(key=lambda d: -d["tokens"])
+    if a.json:
+        out(json.dumps({"warn": a.warn, "spill": READ_SPILL_TOKENS, "docs": docs}, indent=1))
+    else:
+        for d in docs:
+            out("%8d  %-5s  %s" % (d["tokens"], d["flag"], d["path"]))
+            for s in d["sections"]:
+                out("          %6d  %s" % (s["tokens"], s["heading"]))
+        out("warn > %d tokens; spill > %d (a whole Read fails). Move the biggest sections to linked files." % (a.warn, READ_SPILL_TOKENS))
+    return 1 if a.strict and any(d["flag"] != "ok" for d in docs) else 0
+
+
 # ---------------------------------------------------------------- hook
 
 def cmd_hook(a):
@@ -1462,6 +1508,13 @@ def main(argv=None):
     s.add_argument("paths", nargs="+")
     s.add_argument("--total-only", action="store_true")
     s.set_defaults(fn=cmd_estimate)
+    s = sub.add_parser("startdocs", help="size the docs every session loads whole; flag ones near the Read spill limit")
+    s.add_argument("paths", nargs="*")
+    s.add_argument("--root", default=".")
+    s.add_argument("--warn", type=int, default=STARTDOC_WARN_TOKENS)
+    s.add_argument("--strict", action="store_true", help="exit 1 when any doc is flagged")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_startdocs)
     s = sub.add_parser("catalog", help="skill catalog commands (tidy.py): lint, conflicts, budget, park...")
     s.add_argument("args", nargs=argparse.REMAINDER)
     s.set_defaults(fn=cmd_catalog)
