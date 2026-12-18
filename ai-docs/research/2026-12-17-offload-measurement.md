@@ -30,3 +30,10 @@ Date: 2026-12-17. Command: `tw.py media --days 60` over the owner's transcripts 
 - Verdict: local triage fits about 1 in 10 of this bucket. Ruled out as a general route for saved tool output. Two cheaper fixes instead: keep continue prompts well under the spill size (a prompt over ~30k chars costs a spill plus a re-read each session), and, as a long shot, a local per-chapter note pass for book harvests, gated on an agreement test.
 - Proxy note: the agent's next reply rarely says what it took from a read, so "did the summary answer it" cannot be judged from transcripts alone; content kind was the usable signal.
 - Still unsampled: scratch/temp `.txt` dumps (~3.2M) and big shell output (~9.7M); the next kill test samples those the same way.
+
+## R-20261217-4 · Big shell output and scratch dumps are mostly deliberate reading
+- Pass over all 920 big shell outputs (~9.7M) and 196 scratch/temp reads (~3.4M), 60 days, classified by command and file name (aggregates only; 24-command and 25-name random samples, seed 7, read by eye).
+- Shell output by intent: start-of-session doc/state loading (`cat` of AGENTS.md, HANDOFF, SKILL.md, continue prompts) 370 items ~3.9M (41%); book/paper reading (readwright, chapters, arXiv bodies) 298 ~3.1M (32%); the rest ~2.6M (27%: grep/ls sweeps 0.9M, misc 0.8M, plugin scripts 0.2M, git 0.2M, tests 0.04M).
+- Scratch/temp reads: book/paper text ~1.6M (48%) plus unnamed `.txt` ~1.5M, which the name sample shows is mostly the same (section dumps, numbered chapter parts).
+- Verdict: general local triage targets ~2.6M per 60 days, not ~16M. g0eb3f1 (wire local-delegate triage + A/B) drops to value 3. The largest cheap fix is smaller start-of-session docs: sessions cat several large .md files whole (~3.9M), the same lesson as the oversized continue prompt in R-20261217-3. Book/paper reading is the job itself; only a local per-chapter note pass with an agreement test could touch it (long shot).
+- Shipped: `tw.py media` 0.4.30 splits big shell output into these three intents so later runs carry the split.

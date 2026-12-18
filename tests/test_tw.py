@@ -807,3 +807,22 @@ class MediaTest(unittest.TestCase):
         self.assertEqual(kinds["big text: file read, later edited (needed whole)"]["tokens"], tw.tokens(30000))
         self.assertEqual(kinds["big text: file read (search)"]["tokens"], tw.tokens(40000))
         self.assertEqual(kinds["big text: saved tool output re-read (triage)"]["tokens"], tw.tokens(50000))
+
+    def test_media_splits_big_shell_output_by_intent(self):
+        cmds = {"s1": "cd repo && cat AGENTS.md ai-docs/HANDOFF.md",
+                "s2": "python rw.py read 'Some Book.epub' --chapter 3",
+                "s3": "pytest -q"}
+        recs = [
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": k, "name": "Bash", "input": {"command": v}} for k, v in cmds.items()]}},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": k, "content": "x" * 30000} for k in cmds]}},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "p").mkdir()
+            Path(d, "p", "s.jsonl").write_text("".join(line(r) for r in recs), encoding="utf-8")
+            data = json.loads(run("media", "--root", d, "--json"))
+        kinds = {k["kind"]: k["count"] for k in data["kinds"]}
+        self.assertEqual(kinds["big text: shell output, doc/state load (trim docs)"], 1)
+        self.assertEqual(kinds["big text: shell output, book/paper reading (needed whole)"], 1)
+        self.assertEqual(kinds["big text: shell output (triage)"], 1)

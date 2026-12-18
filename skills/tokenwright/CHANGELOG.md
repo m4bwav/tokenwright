@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261217-12 · 2026-12-17 · `tw.py media` splits big shell output by intent (0.4.30)
+- because: R-20261217-4 in [the measurement note](../../ai-docs/research/2026-12-17-offload-measurement.md): 73% of big shell output was book/paper reading or start-of-session doc loading, which local triage cannot help.
+- files: scripts/tw.py, references/tw-commands.md, tests
+- Big shell output now lands in three kinds: book/paper reading (needed whole), doc/state load (trim the docs), and the rest (triage).
+
 ### C-20261217-11 · 2026-12-17 · `tw.py media` splits big file reads (0.4.29)
 - because: R-20261217-2 in [the measurement note](../../ai-docs/research/2026-12-17-offload-measurement.md): the "big file read" bucket mixed reads the agent needed whole with re-reads of saved tool output.
 - files: scripts/tw.py, references/tw-commands.md, tests

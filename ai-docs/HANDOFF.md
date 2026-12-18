@@ -15,10 +15,10 @@ Updated 2026-11-17 (after grind session 24). Status: in progress (improvement gr
 
 ## Local offload
 
-Started 2026-12-17. Status: in progress, session 2 done (0.4.29). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); numbers and verdicts: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md) (R-20261217-1 to -3).
-- Big text output costs ~4x all images. Big file reads split (0.4.29): later edited 0.35M, saved tool-results re-read 3.36M, other 4.45M (mostly scratch dumps; documents/code ~1.5M).
-- Ruled out: STT as a direct saver; local triage for saved tool-results re-reads (1/10 fit; mostly book chapters read on purpose and one oversized continue prompt).
-- Ledger: items carry `--area offload` in lanes cli/study/research (no `offload` lane). Next picks: g049fd5 sample scratch dumps and big shell output by content kind; ge6417f continue-prompt size check; g0eb3f1 wire local-delegate triage + A/B only if the sample supports it; g7ac455 captions/OCR.
+Started 2026-12-17. Status: in progress, session 3 done (0.4.30). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); numbers and verdicts: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md) (R-20261217-1 to -4).
+- Big text output costs ~4x all images. Big shell output (~9.7M/60d) by intent (0.4.30): doc/state load 41%, book/paper reading 32%, triage-able rest ~2.6M. Big file reads (0.4.29): later edited 0.35M, saved tool-results re-read 3.36M, scratch dumps mostly book/paper text.
+- Ruled out: STT as a direct saver; local triage for saved tool-results re-reads (1/10 fit); general triage as a ~16M target (it is ~2.6M).
+- Ledger: items carry `--area offload` in lanes cli/study/research. Next picks: ge6417f size check for start-of-session docs (continue prompts, HANDOFF, AGENTS, SKILL.md; ~3.9M); g7ac455 captions/OCR (~3.4M); g0eb3f1 local-delegate triage + A/B (value 3, ~2.6M).
 - Mac Ollama up 2026-12-17 (gemma4 12b/26b, qwen3.8 27b, qwen3-coder 30b, qwen3-embedding 4b).
 
 ## The improvement grind
