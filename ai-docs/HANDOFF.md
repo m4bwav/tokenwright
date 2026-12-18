@@ -13,6 +13,10 @@ Updated 2026-11-17 (after grind session 24). Status: in progress (improvement gr
 - Hook meter live since 2026-11-01 (`TOKENWRIGHT_HOOKS=warn`), step kept at 25k after two looks.
 - everscout beat `token-saving` feeds refreshes. Harvest targets are in `skills/tokenwright/harvest.json`.
 
+## Local offload
+
+Started 2026-12-17. Status: planned, no session run yet. Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan and ranked candidates: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md). First pick: milestone 1, `tw.py score --media`.
+
 ## The improvement grind
 
 - Study and seed list: [research/2026-11-15-improvement-study.md](research/2026-11-15-improvement-study.md). Main finding: no eval has shown a saving yet, since outcome cases score the same with and without the plugin. First question is which parts pay, tested on long sessions.
