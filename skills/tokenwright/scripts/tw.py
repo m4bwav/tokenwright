@@ -42,7 +42,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.29"
+VERSION = "0.4.30"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -171,6 +171,19 @@ def media_kind(name, inp):
     return "other image (%s)" % name
 
 
+_READING_CMD = re.compile(r"rw\.py|readwright|chapter|\bch\d|\.body\.txt|\.prose\.txt|arxiv|Books", re.I)
+_STATE_CMD = re.compile(r"(cat|sed -n|head|Get-Content)[^|;&]*\.md|SKILL\.md|HANDOFF|AGENTS\.md|continue-prompt")
+
+
+def shell_intent(cmd):
+    """Why a big shell output was produced: deliberate reading, start-of-session doc loading, or the rest."""
+    if _READING_CMD.search(cmd):
+        return "shell output, book/paper reading (needed whole)"
+    if _STATE_CMD.search(cmd):
+        return "shell output, doc/state load (trim docs)"
+    return "shell output (triage)"
+
+
 def media_scan(path):
     """Counter of offload kind -> [count, tokens] for one transcript: images by origin, audio/video
     handling commands, and big text outputs by tool."""
@@ -219,7 +232,7 @@ def media_scan(path):
                             big_reads.append((norm(str(inp["file_path"])), tokens(n)))
                         elif n >= BIG_OUTPUT_CHARS:
                             k = "big text: " + ("web page (summarize)" if "fetch" in name.lower() or "web" in name.lower()
-                                                else "shell output (triage)" if name in ("Bash", "PowerShell")
+                                                else shell_intent(str(inp.get("command") or "")) if name in ("Bash", "PowerShell")
                                                 else "file read (search)" if name == "Read" else "other tool (triage)")
                             agg[k][0] += 1
                             agg[k][1] += tokens(n)
