@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261217-9 · 2026-12-17 · Installable in Claude Desktop (0.4.27)
+- because: Claude Desktop's plugin upload refused the plugin: "Plugin description must be at most 500 characters" (it was 563), and GitHub's source zip wraps everything in a top folder, so the uploader found no `.claude-plugin/plugin.json` at the archive root.
+- files: plugin.json, .claude-plugin/plugin.json, .claude-plugin/marketplace.json, scripts/pack.py
+- Description cut to 373 characters in all three manifests. New `python scripts/pack.py` builds `dist/tokenwright-<version>.zip` with the manifest at the root and fails if the description passes 500.
+
 ### C-20261216-8 · 2026-12-16 · Chainable means the output was not used (0.4.20)
 - because: R-20261216-5 check: the 0.4.19 count could not tell a guard from a data dependency (8 of 10 held-out turns used the output) and ignored user text between the calls.
 - files: scripts/tw.py, RESEARCH.md, tests
