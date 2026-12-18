@@ -17,6 +17,7 @@ Commands
                           session: fresh input, output, cache read/write, estimated list-price dollars,
                           share of calls that reused or rebuilt the prompt cache, tips
                           (idea: github/awesome-copilot chronicle-stats, MIT)
+  audit [--last N]        did tokenwright pay: fixed cost, parking saving, runtime use, missed chances
   crush [file|-]          triage view of big JSON or log output: head, tail and rare items; full copy saved to disk
 
 Token counts are estimates (about 4 characters per token for English and code). Use them to rank, not to bill.
@@ -42,7 +43,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.32"
+VERSION = "0.4.33"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -1482,6 +1483,117 @@ def cmd_catalog(a):
     return __import__("subprocess").run([sys.executable, str(TIDY)] + (a.args or ["--help"])).returncode
 
 
+# ---------------------------------------------------------------- audit
+AUDIT_DESC_TOKENS = 250     # the three skill descriptions, sent with every request (2026-12-17 audit)
+CRUSH_KEEP = 0.15           # estimate: crush keeps about this share of a big JSON or log dump
+_TW_CALL = re.compile(r"\b(tw|tidy)\.py\b")
+
+
+def _dump_kind(text):
+    s = text.lstrip()
+    if s[:1] in "{[":
+        return "json"
+    lines = text.splitlines()
+    return "log" if len(lines) > 200 else "text"
+
+
+def audit_session(path, parked_tokens=0):
+    """One session's tokenwright ledger: what it cost, what it did, and the chances it missed.
+    Missed tokens are counted twice: once when the output lands, then 'carried' as cache reads on every later request."""
+    uses, reqs, rows = {}, 0, []
+    r = {"session": path.stem[:8], "requests": 0, "tw_calls": 0, "tw_output": 0, "hook_text": 0,
+         "skill_loads": 0, "note_claims": 0, "big_output": 0, "dumps": 0, "rereads": 0}
+    last_read = {}      # path -> request index of the last full Read with no edit since
+    for kind, d in load_events(path):
+        if kind == "usage":
+            reqs += 1
+        elif kind == "use":
+            uses[d["id"]] = d
+            inp = d["input"]
+            if d["name"] == "Skill" and "tokenwright" in str(inp.get("skill", "")):
+                r["skill_loads"] += 1
+            cmd = _cmd(inp)
+            if cmd and _TW_CALL.search(cmd):
+                r["tw_calls"] += 1
+                m = re.search(r"note\b.*--saved[ =](\S+)", cmd)
+                if m:
+                    v = m.group(1).strip("'\"").lower()
+                    mult = 1000 if v.endswith("k") else 1_000_000 if v.endswith("m") else 1
+                    try:
+                        r["note_claims"] += int(float(v.rstrip("km")) * mult)
+                    except ValueError:
+                        pass
+            if d["name"] in ("Edit", "Write", "NotebookEdit"):
+                last_read.pop(_norm_path(inp.get("file_path")), None)
+        elif kind == "result":
+            u = uses.get(d["id"]) or {}
+            t, text = tokens(len(d["text"])), d["text"]
+            if "tokenwright:" in text[:4000] and u.get("name") != "Bash":
+                r["hook_text"] += tokens(len(text[text.find("tokenwright:"):][:600]))
+            cmd = _cmd(u.get("input") or {})
+            if cmd and _TW_CALL.search(cmd):
+                r["tw_output"] += t
+                continue
+            inp = u.get("input") or {}
+            if u.get("name") == "Read" and not (inp.get("offset") or inp.get("limit")):
+                fp = _norm_path(inp.get("file_path"))
+                if fp in last_read and t > 500 and not d["error"]:
+                    r["rereads"] += t
+                    rows.append((reqs, t))
+                last_read[fp] = reqs
+            elif len(text) >= BIG_OUTPUT_CHARS and u.get("name") not in ("Read", "Agent", "Task"):
+                k = _dump_kind(text)
+                if k in ("json", "log"):
+                    r["dumps"] += t
+                    rows.append((reqs, int(t * (1 - CRUSH_KEEP))))
+                else:
+                    r["big_output"] += t
+    r["requests"] = reqs
+    r["fixed_cost"] = AUDIT_DESC_TOKENS * reqs
+    r["parking_saving"] = parked_tokens * reqs
+    r["missed_now"] = sum(t for _, t in rows)
+    r["missed_carried"] = sum(t * max(reqs - at, 0) for at, t in rows)
+    return r
+
+
+def _parked_tokens():
+    f = Path.home() / ".agents" / "parked-skills" / "PARKED.md"
+    try:
+        return tokens(len(f.read_text(encoding="utf-8", errors="replace")))
+    except OSError:
+        return 0
+
+
+def cmd_audit(a):
+    root = Path(a.root) if a.root else Path.home() / ".claude" / "projects"
+    files = sorted(root.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime)[-a.last:]
+    parked = _parked_tokens() if a.parked is None else a.parked
+    rows = [audit_session(p, parked) for p in files]
+    keys = ["requests", "fixed_cost", "parking_saving", "tw_calls", "tw_output", "hook_text", "skill_loads",
+            "note_claims", "rereads", "dumps", "big_output", "missed_now", "missed_carried"]
+    tot = {k: sum(r[k] for r in rows) for k in keys}
+    if a.json:
+        print(json.dumps({"sessions": len(rows), "parked_tokens": parked, "total": tot,
+                          "rows": rows if a.rows else []}, indent=1))
+        return 0
+    out("tokenwright audit: %d sessions, %d requests (parked lines ~%d tokens a request)"
+        % (len(rows), tot["requests"], parked))
+    out("  fixed cost (descriptions)  %10d tokens" % tot["fixed_cost"])
+    out("  parking saving             %10d tokens" % tot["parking_saving"])
+    out("  runtime: %d tw.py/tidy.py calls, %d tokens out, %d hook tokens, %d skill loads, %d claimed saved"
+        % (tot["tw_calls"], tot["tw_output"], tot["hook_text"], tot["skill_loads"], tot["note_claims"]))
+    out("  missed: re-reads %d, JSON/log dumps %d, other big output %d (not crushable, not counted)"
+        % (tot["rereads"], tot["dumps"], tot["big_output"]))
+    out("  a tool would have saved ~%d tokens on arrival, ~%d more carried as cache reads"
+        % (tot["missed_now"], tot["missed_carried"]))
+    out("  carried tokens bill at the cache-read rate (about a tenth of input)")
+    if a.rows:
+        for r in rows:
+            out("  %s req %5d tw %3d missed %8d carried %10d" % (r["session"], r["requests"], r["tw_calls"],
+                                                             r["missed_now"], r["missed_carried"]))
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="tw.py", description=__doc__.split("\n")[0])
     p.add_argument("--version", action="version", version=VERSION)
@@ -1554,6 +1666,13 @@ def main(argv=None):
     s.add_argument("--top", type=int, default=0, help="print at most N rows")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_usage)
+    s = sub.add_parser("audit", help="did tokenwright pay across the last N sessions: cost, use, missed chances")
+    s.add_argument("--last", type=int, default=50)
+    s.add_argument("--root", help="transcript folder (default ~/.claude/projects)")
+    s.add_argument("--parked", type=int, help="parked-line tokens kept out of each request (default: size PARKED.md)")
+    s.add_argument("--rows", action="store_true", help="one line per session")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_audit)
     s = sub.add_parser("crush", help="triage view of big JSON/log output; full copy saved to disk")
     s.add_argument("file", nargs="?", help="file to read (default stdin)")
     s.add_argument("--keep-head", type=int, default=3)

@@ -859,3 +859,34 @@ class StartDocsTest(unittest.TestCase):
             rows = {Path(r["path"]).name: r["flag"] for r in json.loads(o)["docs"]}
             self.assertEqual(rows["x-continue-prompt.md"], "spill")
             self.assertEqual(rows["AGENTS.md"], "ok")
+
+
+class AuditTest(unittest.TestCase):
+    def test_audit_counts_use_dumps_and_carry(self):
+        def rec(t, content, rid=None):
+            m = {"role": t, "content": content}
+            if t == "assistant":
+                m["usage"] = {"input_tokens": 1}
+                m["id"] = rid
+            return json.dumps({"type": t, "requestId": rid, "message": m})
+        dump = json.dumps([{"i": i} for i in range(3000)])
+        lines = [
+            rec("assistant", [{"type": "tool_use", "id": "a", "name": "Bash",
+                               "input": {"command": "python tw.py note --saved 2k"}}], "r1"),
+            rec("user", [{"type": "tool_result", "tool_use_id": "a", "content": "noted"}]),
+            rec("assistant", [{"type": "tool_use", "id": "b", "name": "Bash", "input": {"command": "curl x"}}], "r2"),
+            rec("user", [{"type": "tool_result", "tool_use_id": "b", "content": dump}]),
+            rec("assistant", [{"type": "text", "text": "ok"}], "r3"),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "proj"
+            p.mkdir()
+            (p / "s1.jsonl").write_text("\n".join(lines), encoding="utf-8")
+            o = json.loads(run("audit", "--root", d, "--parked", "100", "--json", "--rows"))
+        t = o["total"]
+        self.assertEqual(t["requests"], 3)
+        self.assertEqual(t["tw_calls"], 1)
+        self.assertEqual(t["note_claims"], 2000)
+        self.assertGreater(t["dumps"], 0)
+        self.assertEqual(t["parking_saving"], 300)
+        self.assertEqual(t["missed_carried"], t["missed_now"] * 1)
