@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261217-14 · 2026-12-17 · `tw.py media` splits image reads by what the image is (0.4.32)
+- because: R-20261217-6 in [the measurement note](../../ai-docs/research/2026-12-17-offload-measurement.md): the 3.4M image-read bucket was the estimate behind local captions/OCR, but most of it is the agent judging its own renders.
+- files: scripts/tw.py, references/tw-commands.md, tests
+- Image reads now land in four kinds by path: render/frame (judge; keep), screenshot/UI (OCR/caption), document page from a PDF (OCR), other (caption).
+
 ### C-20261217-13 · 2026-12-17 · `tw.py startdocs` sizes start-of-session docs (0.4.31)
 - because: R-20261217-5 in [the measurement note](../../ai-docs/research/2026-12-17-offload-measurement.md): start-of-session doc loading was 41% of big shell output, and 36 of 154 HANDOFF.md files in the projects folder are over 8000 tokens, 9 over the 25000-token Read limit.
 - files: scripts/tw.py, references/tw-commands.md, tests

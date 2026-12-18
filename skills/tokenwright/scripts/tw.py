@@ -167,8 +167,24 @@ def media_kind(name, inp):
     if fp and _SHEET.search(Path(fp).name):
         return "contact sheet (rank)"
     if fp:
-        return "image read (caption/rank)"
+        return image_intent(fp)
     return "other image (%s)" % name
+
+
+_RENDER_IMG = re.compile(r"comfyui|/output/|/temp/|/tmp/|scratch|gmod|/out/|render|frame|take|_v\d|shot\d|seed|sprite|logo|banner|art/|mockup|preview", re.I)
+_SCREEN_IMG = re.compile(r"screenshot|screen|capture|snap|/ui|page|browser|desk", re.I)
+
+
+def image_intent(fp):
+    """What an image read was for: judging a render (the agent's eye is the point), reading a screen, or other."""
+    f = fp.replace(chr(92), "/")
+    if f.lower().endswith(".pdf"):
+        return "image read, document page (ocr)"
+    if _SCREEN_IMG.search(f):
+        return "image read, screenshot/UI (ocr/caption)"
+    if _RENDER_IMG.search(f):
+        return "image read, render/frame (judge; keep)"
+    return "image read, other (caption)"
 
 
 _READING_CMD = re.compile(r"rw\.py|readwright|chapter|\bch\d|\.body\.txt|\.prose\.txt|arxiv|Books", re.I)

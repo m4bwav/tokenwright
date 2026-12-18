@@ -43,3 +43,10 @@ Date: 2026-12-17. Command: `tw.py media --days 60` over the owner's transcripts 
 - HANDOFF.md: 154 files, 36 flagged (27 over 8000 tokens, 9 over 25000, the largest ~96k). Flagged HANDOFFs total ~0.89M tokens per full load; the 118 unflagged ones total ~0.21M.
 - Other start docs: 21 of 846 flagged (mostly big SKILL.md files, one over 25000). Continue prompts are all small: the cost seen in R-20261217-4 comes from HANDOFF state, not from the prompts.
 - So the saver is keeping HANDOFF short (state only, history to `ai-docs/log/`), checked at hand-over. Not a local-model job: no offload needed.
+
+## R-20261217-6 · Image captions/OCR is a ~0.5M target, not 3.4M
+- `tw.py media --days 60` (0.4.32) with image reads split by path, same 60 days of transcripts.
+- Render/frame being judged (ComfyUI output, scratch and temp renders, game scene captures): 1,994 reads, ~2.21M. Contact sheets: ~0.74M. Both need the agent's own eyes; a local caption would replace its judgement (a stop point for creative picks) and the images average ~1,100 tokens already, so downscaling gains little.
+- OCR/caption-replaceable: PDF document pages ~0.26M (12 transcripts, mostly map atlases, where the picture is the content), screenshots ~0.14M, pasted images ~0.11M. "Other" ~0.80M is mostly art-tutorial images studied in harvest projects (the picture is the lesson) and parcel-sheet checks.
+- Verdict: the large captions/OCR build (g7ac455) is ruled out at ~3.4M. What remains is ~0.5M firm (at most ~1.3M counting all of "other"), across few transcripts: below the value floor for a large build. A cheap OCR route for text-heavy screenshots and PDF pages stays a small idea, folded into the model research item.
+
