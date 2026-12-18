@@ -808,6 +808,15 @@ class MediaTest(unittest.TestCase):
         self.assertEqual(kinds["big text: file read (search)"]["tokens"], tw.tokens(40000))
         self.assertEqual(kinds["big text: saved tool output re-read (triage)"]["tokens"], tw.tokens(50000))
 
+    def test_image_read_split_by_what_the_image_is(self):
+        self.assertEqual(tw.media_kind("Read", {"file_path": "D:/ComfyUI/output/video/x/seed12_v2.png"}),
+                         "image read, render/frame (judge; keep)")
+        self.assertEqual(tw.media_kind("Read", {"file_path": "C:/Users/u/OneDrive/Pictures/Screenshots/Screenshot 1.png"}),
+                         "image read, screenshot/UI (ocr/caption)")
+        self.assertEqual(tw.media_kind("Read", {"file_path": "C:/notes/diagram.png"}),
+                         "image read, other (caption)")
+        self.assertEqual(tw.media_kind("Read", {"file_path": "D:/books/Atlas.pdf"}), "image read, document page (ocr)")
+
     def test_media_splits_big_shell_output_by_intent(self):
         cmds = {"s1": "cd repo && cat AGENTS.md ai-docs/HANDOFF.md",
                 "s2": "python rw.py read 'Some Book.epub' --chapter 3",

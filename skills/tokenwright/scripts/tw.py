@@ -42,7 +42,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.31"
+VERSION = "0.4.32"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -167,8 +167,24 @@ def media_kind(name, inp):
     if fp and _SHEET.search(Path(fp).name):
         return "contact sheet (rank)"
     if fp:
-        return "image read (caption/rank)"
+        return image_intent(fp)
     return "other image (%s)" % name
+
+
+_RENDER_IMG = re.compile(r"comfyui|/output/|/temp/|/tmp/|scratch|gmod|/out/|render|frame|take|_v\d|shot\d|seed|sprite|logo|banner|art/|mockup|preview", re.I)
+_SCREEN_IMG = re.compile(r"screenshot|screen|capture|snap|/ui|page|browser|desk", re.I)
+
+
+def image_intent(fp):
+    """What an image read was for: judging a render (the agent's eye is the point), reading a screen, or other."""
+    f = fp.replace(chr(92), "/")
+    if f.lower().endswith(".pdf"):
+        return "image read, document page (ocr)"
+    if _SCREEN_IMG.search(f):
+        return "image read, screenshot/UI (ocr/caption)"
+    if _RENDER_IMG.search(f):
+        return "image read, render/frame (judge; keep)"
+    return "image read, other (caption)"
 
 
 _READING_CMD = re.compile(r"rw\.py|readwright|chapter|\bch\d|\.body\.txt|\.prose\.txt|arxiv|Books", re.I)

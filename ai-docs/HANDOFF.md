@@ -15,11 +15,12 @@ Updated 2026-11-17 (after grind session 24). Status: in progress (improvement gr
 
 ## Local offload
 
-Started 2026-12-17. Status: in progress, session 4 done (0.4.31). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); numbers and verdicts: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md) (R-20261217-1 to -5).
-- Big text output costs ~4x all images. Big shell output (~9.7M/60d) by intent (0.4.30): doc/state load 41%, book/paper reading 32%, triage-able rest ~2.6M.
-- Start docs (0.4.31, `tw.py startdocs`): HANDOFF.md is the bloat, 36 of 154 project HANDOFFs over 8000 tokens, 9 over the 25000 Read limit (~0.89M per full load). Continue prompts are small.
-- Ruled out: STT as a direct saver; local triage for saved tool-results re-reads (1/10 fit); general triage as a ~16M target (it is ~2.6M); a local model for start docs (plain trimming does it).
-- Ledger: items carry `--area offload` in lanes cli/study/research. Next picks: ga509e1 hand-over HANDOFF size check (PR to chainwright/everlast); g7ac455 captions/OCR (~3.4M); g764d59 model research; g0eb3f1 local-delegate triage + A/B (value 3, ~2.6M).
+Started 2026-12-17. Status: in progress, session 5 done (0.4.32). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); numbers and verdicts: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md) (R-20261217-1 to -6).
+- Big text output costs ~4x all images. Big shell output (~9.7M/60d) by intent: doc/state load 41%, book/paper reading 32%, triage-able rest ~2.6M.
+- Start docs (`tw.py startdocs`): HANDOFF.md is the bloat (36 of 154 over 8000 tokens, ~0.89M per full load). chainwright `check` already flags HANDOFFs over 20 KB; the gap was non-chain sessions, so everlast PR [#57](https://github.com/m4bwav/everlast/pull/57) adds a ~8000-token size cap to `everlast.py lint` and the SessionStart hook. Waits on owner review (ledger ga509e1, wait-human).
+- Image reads (0.4.32 split, R-20261217-6): renders being judged 2.21M + contact sheets 0.74M need the agent's eyes; OCR/caption-replaceable ~0.5M firm. g7ac455 (large captions/OCR build) dropped.
+- Ruled out: STT as a direct saver; local triage for saved tool-results re-reads; general triage as a ~16M target; a local model for start docs; a large captions/OCR build.
+- Ledger: items carry `--area offload`. Next picks: g764d59 model research (include a cheap OCR route for text screenshots and PDF pages); g0eb3f1 local-delegate triage + A/B (value 3, ~2.6M).
 - Mac Ollama up 2026-12-17 (gemma4 12b/26b, qwen3.8 27b, qwen3-coder 30b, qwen3-embedding 4b).
 
 ## The improvement grind
