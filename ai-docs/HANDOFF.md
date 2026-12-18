@@ -64,3 +64,10 @@ Local offload: finished (2026-12-17, session 8). Chain prompt: [plans/2026-12-17
 - Every score-kind idea from the book notes is added or ruled out (R-20261030-9 to R-20261101-2). Do not retest them without new data.
 - Owed eval case: a job of three or more steps with long output, to test scripting for real (L-004). It is seed 1 in the study note.
 - Thresholds rest on one maintainer's transcripts. A second baseline needs another user's data.
+
+## Runtime worth
+
+In progress (session 1 done 2026-12-17). Plan: [2026-12-17-runtime-worth-continue-prompt.md](plans/2026-12-17-runtime-worth-continue-prompt.md). Baseline: [2026-12-17-savings-audit.md](log/2026-12-17-savings-audit.md).
+
+- Questions 1-2 done: `tw.py audit` (0.4.33); prize is small, ~1.9M carried cache-read tokens over 60 sessions, 0 re-reads ([R-20261217-11](research/2026-12-17-runtime-worth-prize.md)).
+- Next: gc92752 (why it does not fire), then g3ecb42 research limited to crush on dumps, g6b8e9e A/B of crush, g449d6d verdicts. CUT verdicts go on an askwright page.

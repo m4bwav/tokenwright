@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261217-15 · 2026-12-17 · `tw.py audit` (0.4.33)
+- because: the runtime-worth plan needs a repeatable baseline; R-20261217-11 in [the prize note](../../ai-docs/research/2026-12-17-runtime-worth-prize.md).
+- files: scripts/tw.py, references/tw-commands.md, tests
+- Reports over the last N sessions: description cost, parking saving, tw.py calls and output, hook text, skill loads, note claims, re-reads, JSON/log dumps, and the saving a tool would have made, also carried as cache reads.
+
 ### C-20261217-14 · 2026-12-17 · `tw.py media` splits image reads by what the image is (0.4.32)
 - because: R-20261217-6 in [the measurement note](../../ai-docs/research/2026-12-17-offload-measurement.md): the 3.4M image-read bucket was the estimate behind local captions/OCR, but most of it is the agent judging its own renders.
 - files: scripts/tw.py, references/tw-commands.md, tests
