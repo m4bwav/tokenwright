@@ -42,7 +42,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.28"
+VERSION = "0.4.29"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -175,6 +175,8 @@ def media_scan(path):
     """Counter of offload kind -> [count, tokens] for one transcript: images by origin, audio/video
     handling commands, and big text outputs by tool."""
     uses, agg = {}, defaultdict(lambda: [0, 0])
+    big_reads, edited = [], set()
+    norm = lambda f: f.replace(chr(92), "/").lower()
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             if '"image"' not in line and '"tool_use"' not in line and '"tool_result"' not in line:
@@ -194,6 +196,8 @@ def media_scan(path):
                 if t == "tool_use":
                     inp = c.get("input") if isinstance(c.get("input"), dict) else {}
                     uses[c.get("id")] = (c.get("name", "?"), inp)
+                    if c.get("name") in ("Edit", "MultiEdit", "Write", "NotebookEdit") and inp.get("file_path"):
+                        edited.add(norm(str(inp["file_path"])))
                     cmd = str(inp.get("command") or "")
                     blob = cmd + " " + str(inp.get("file_path") or "")
                     if _MEDIA_CMD.search(cmd) or blob.lower().rstrip().endswith(AUDIO_VIDEO_EXT) or any(
@@ -211,12 +215,20 @@ def media_scan(path):
                         agg[k][1] += sum(imgs)
                     else:
                         n = len(_content_text(c.get("content")))
-                        if n >= BIG_OUTPUT_CHARS:
+                        if n >= BIG_OUTPUT_CHARS and name == "Read" and inp.get("file_path"):
+                            big_reads.append((norm(str(inp["file_path"])), tokens(n)))
+                        elif n >= BIG_OUTPUT_CHARS:
                             k = "big text: " + ("web page (summarize)" if "fetch" in name.lower() or "web" in name.lower()
                                                 else "shell output (triage)" if name in ("Bash", "PowerShell")
                                                 else "file read (search)" if name == "Read" else "other tool (triage)")
                             agg[k][0] += 1
                             agg[k][1] += tokens(n)
+    for f, t in big_reads:
+        k = ("big text: file read, later edited (needed whole)" if f in edited
+             else "big text: saved tool output re-read (triage)" if "/tool-results/" in f
+             else "big text: file read (search)")
+        agg[k][0] += 1
+        agg[k][1] += t
     return agg
 
 

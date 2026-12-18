@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261217-11 · 2026-12-17 · `tw.py media` splits big file reads (0.4.29)
+- because: R-20261217-2 in [the measurement note](../../ai-docs/research/2026-12-17-offload-measurement.md): the "big file read" bucket mixed reads the agent needed whole with re-reads of saved tool output.
+- files: scripts/tw.py, references/tw-commands.md, tests
+- Big reads now land in three kinds: later edited in the same session (needed whole), a saved `tool-results` file re-read (triage), and the rest (search).
+
 ### C-20261217-10 · 2026-12-17 · `tw.py media` measures what local offload could save (0.4.28)
 - because: local-offload plan milestone 1 ([plan](../../ai-docs/plans/2026-12-17-local-offload-plan.md)): the build order needed numbers, not guesses.
 - files: scripts/tw.py, references/tw-commands.md, tests

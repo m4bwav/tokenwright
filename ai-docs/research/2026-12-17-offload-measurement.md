@@ -18,3 +18,15 @@ Date: 2026-12-17. Command: `tw.py media --days 60` over the owner's transcripts 
 - STT (#1) has no direct saving: 1,788 audio/video commands, none sent audio into context. Its value is only where a session reads a long transcript; that lands in "big shell output" or "big file read".
 - Re-ranked build order: (1) route big shell output to triage (local-delegate exists; wire it in and measure), (2) local semantic search over big file reads, (3) image captions/OCR for image reads, (4) take ranking for contact sheets, (5) STT only as a feeder.
 - Caveat: "big file read" may include reads the agent needed whole (code it then edited). The next pass should split it by whether the session later edited the file, before building search.
+
+## R-20261217-2 · Big file reads are mostly re-read dumps, not documents
+- `tw.py media` 0.4.29, same 60-day window (4,099 transcripts). Of 485 reads over 20k chars (~8.15M tokens): 25 were later edited in the session (~0.35M, needed whole); 184 were Claude Code's own saved `tool-results` files re-read (~3.36M); 276 were the rest (~4.45M).
+- By extension the rest is mostly `.txt` in scratch or temp folders (~3.18M: dumps the agent wrote, then read back whole); `.md` ~0.88M, code ~0.63M. 76% of big-read tokens came from whole-file reads, 24% from offset/limit reads.
+- So local semantic search (#6) has a real target of about 1.5M (documents and code), not 8M. The large share is triage: saved tool output and scratch dumps, the same job as big shell output. Re-ranked: (1) triage for shell output plus saved tool-results plus scratch dumps (~16M together), (2) image captions/OCR (~3.4M), (3) search over documents (~1.5M), (4) take ranking.
+- Cheap kill test next: run local-delegate triage on a sample of saved tool-results files and check whether the summary would have answered what the session read them for.
+
+## R-20261217-3 · Saved tool-output re-reads are mostly deliberate reading, not triage
+- Kill test on 10 random big re-reads of `tool-results` files that still exist (133 candidates, seed 7). By content kind: 5 were book chapters served by a reader script for a harvest (the agent reads them whole on purpose; a local summary defeats the job), 4 were one ~31k-char continue prompt in another project, spilled to disk and re-read by every chained session, 1 was a scan log (a real triage fit).
+- Verdict: local triage fits about 1 in 10 of this bucket. Ruled out as a general route for saved tool output. Two cheaper fixes instead: keep continue prompts well under the spill size (a prompt over ~30k chars costs a spill plus a re-read each session), and, as a long shot, a local per-chapter note pass for book harvests, gated on an agreement test.
+- Proxy note: the agent's next reply rarely says what it took from a read, so "did the summary answer it" cannot be judged from transcripts alone; content kind was the usable signal.
+- Still unsampled: scratch/temp `.txt` dumps (~3.2M) and big shell output (~9.7M); the next kill test samples those the same way.

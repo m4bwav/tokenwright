@@ -785,3 +785,25 @@ class MediaTest(unittest.TestCase):
         self.assertEqual(kinds["pasted image (caption/ocr)"]["count"], 1)
         self.assertEqual(kinds["audio/video command (stt/frames)"]["count"], 1)
         self.assertEqual(kinds["big text: shell output (triage)"]["tokens"], tw.tokens(30000))
+
+    def test_media_splits_big_file_reads_by_later_edit(self):
+        recs = [
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": "C:/a/Big.cs"}},
+                {"type": "tool_use", "id": "r2", "name": "Read", "input": {"file_path": "C:/a/log.txt"}},
+                {"type": "tool_use", "id": "r3", "name": "Read", "input": {"file_path": "C:/p/tool-results/b1.txt"}}]}},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "r1", "content": "x" * 30000},
+                {"type": "tool_result", "tool_use_id": "r2", "content": "y" * 40000},
+                {"type": "tool_result", "tool_use_id": "r3", "content": "z" * 50000}]}},
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "e1", "name": "Edit", "input": {"file_path": "c:/A/big.cs"}}]}},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "p").mkdir()
+            Path(d, "p", "s.jsonl").write_text("".join(line(r) for r in recs), encoding="utf-8")
+            data = json.loads(run("media", "--root", d, "--json"))
+        kinds = {k["kind"]: k for k in data["kinds"]}
+        self.assertEqual(kinds["big text: file read, later edited (needed whole)"]["tokens"], tw.tokens(30000))
+        self.assertEqual(kinds["big text: file read (search)"]["tokens"], tw.tokens(40000))
+        self.assertEqual(kinds["big text: saved tool output re-read (triage)"]["tokens"], tw.tokens(50000))
