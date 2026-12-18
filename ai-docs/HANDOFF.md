@@ -15,10 +15,11 @@ Updated 2026-11-17 (after grind session 24). Status: in progress (improvement gr
 
 ## Local offload
 
-Started 2026-12-17. Status: in progress, session 3 done (0.4.30). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); numbers and verdicts: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md) (R-20261217-1 to -4).
-- Big text output costs ~4x all images. Big shell output (~9.7M/60d) by intent (0.4.30): doc/state load 41%, book/paper reading 32%, triage-able rest ~2.6M. Big file reads (0.4.29): later edited 0.35M, saved tool-results re-read 3.36M, scratch dumps mostly book/paper text.
-- Ruled out: STT as a direct saver; local triage for saved tool-results re-reads (1/10 fit); general triage as a ~16M target (it is ~2.6M).
-- Ledger: items carry `--area offload` in lanes cli/study/research. Next picks: ge6417f size check for start-of-session docs (continue prompts, HANDOFF, AGENTS, SKILL.md; ~3.9M); g7ac455 captions/OCR (~3.4M); g0eb3f1 local-delegate triage + A/B (value 3, ~2.6M).
+Started 2026-12-17. Status: in progress, session 4 done (0.4.31). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); numbers and verdicts: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md) (R-20261217-1 to -5).
+- Big text output costs ~4x all images. Big shell output (~9.7M/60d) by intent (0.4.30): doc/state load 41%, book/paper reading 32%, triage-able rest ~2.6M.
+- Start docs (0.4.31, `tw.py startdocs`): HANDOFF.md is the bloat, 36 of 154 project HANDOFFs over 8000 tokens, 9 over the 25000 Read limit (~0.89M per full load). Continue prompts are small.
+- Ruled out: STT as a direct saver; local triage for saved tool-results re-reads (1/10 fit); general triage as a ~16M target (it is ~2.6M); a local model for start docs (plain trimming does it).
+- Ledger: items carry `--area offload` in lanes cli/study/research. Next picks: ga509e1 hand-over HANDOFF size check (PR to chainwright/everlast); g7ac455 captions/OCR (~3.4M); g764d59 model research; g0eb3f1 local-delegate triage + A/B (value 3, ~2.6M).
 - Mac Ollama up 2026-12-17 (gemma4 12b/26b, qwen3.8 27b, qwen3-coder 30b, qwen3-embedding 4b).
 
 ## The improvement grind
