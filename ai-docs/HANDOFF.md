@@ -15,7 +15,11 @@ Updated 2026-11-17 (after grind session 24). Status: in progress (improvement gr
 
 ## Local offload
 
-Started 2026-12-17. Status: milestone 1 done (0.4.28, `tw.py media`). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); measurement and re-ranked order: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md). Text outputs cost ~4x all images; STT saves nothing directly. Next pick: split big file reads by later edit, then wire local-delegate into big-shell-output triage with an A/B. Grind ledger items not yet added.
+Started 2026-12-17. Status: in progress, session 2 done (0.4.29). Chain prompt: [plans/2026-12-17-local-offload-continue-prompt.md](plans/2026-12-17-local-offload-continue-prompt.md); plan: [plans/2026-12-17-local-offload-plan.md](plans/2026-12-17-local-offload-plan.md); numbers and verdicts: [research/2026-12-17-offload-measurement.md](research/2026-12-17-offload-measurement.md) (R-20261217-1 to -3).
+- Big text output costs ~4x all images. Big file reads split (0.4.29): later edited 0.35M, saved tool-results re-read 3.36M, other 4.45M (mostly scratch dumps; documents/code ~1.5M).
+- Ruled out: STT as a direct saver; local triage for saved tool-results re-reads (1/10 fit; mostly book chapters read on purpose and one oversized continue prompt).
+- Ledger: items carry `--area offload` in lanes cli/study/research (no `offload` lane). Next picks: g049fd5 sample scratch dumps and big shell output by content kind; ge6417f continue-prompt size check; g0eb3f1 wire local-delegate triage + A/B only if the sample supports it; g7ac455 captions/OCR.
+- Mac Ollama up 2026-12-17 (gemma4 12b/26b, qwen3.8 27b, qwen3-coder 30b, qwen3-embedding 4b).
 
 ## The improvement grind
 
