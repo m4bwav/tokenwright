@@ -201,3 +201,10 @@ Huyen, *AI Engineering* (ch. 5, 6, 10): lost-in-the-middle placement, memory as 
 - Sources: https://arxiv.org/abs/2611.20873
 - Magnitude: minor
 - Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b1-keepers.json)
+
+### R-20261219-1 · 2026-12-19 · Measuring the Cost of Prompt Structure in LLM Code Generation
+- Summary: On DS-1000 and SWE-bench Lite, moderate imposed structure makes code more executable without solving more tasks, and strict contracts cost tokens and accuracy. For tokenwright: template layers are not free; keep wrapper prompts light.
+- Track: subject
+- Sources: https://doi.org/10.1145/3832783.3844577
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b2-keepers.json)
