@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261219-1 · 2026-12-19 · post hook sizes MCP images by pixels, not base64 (0.4.34)
+- because: R-20261219-2 in [the prize note](../../ai-docs/research/2026-12-17-runtime-worth-prize.md): 5 of the 23 post nudges in 60 sessions were browser screenshots, sized by their base64 text, which tells the agent to trim output it cannot trim.
+- files: scripts/tw.py, tests
+- An MCP result with image content blocks now counts each image at the image token rate, for the nudge and the meter.
+
 ### C-20261217-15 · 2026-12-17 · `tw.py audit` (0.4.33)
 - because: the runtime-worth plan needs a repeatable baseline; R-20261217-11 in [the prize note](../../ai-docs/research/2026-12-17-runtime-worth-prize.md).
 - files: scripts/tw.py, references/tw-commands.md, tests

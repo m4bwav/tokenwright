@@ -314,6 +314,23 @@ class Hook(unittest.TestCase):
                 os.environ.pop("TOKENWRIGHT_HOOKS", None)
                 os.environ.pop("TOKENWRIGHT_METER_DIR", None)
 
+    def test_mcp_screenshot_is_not_a_big_output(self):
+        # R-20261219-2: 5 of 23 post nudges in 60 sessions were browser screenshots sized by their base64
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["TOKENWRIGHT_HOOKS"] = "warn"
+            os.environ["TOKENWRIGHT_METER_DIR"] = d
+            try:
+                for resp in ([{"type": "text", "text": "ok"}, {"type": "image", "data": "A" * 400000}],
+                             {"content": [{"type": "image", "source": {"data": "A" * 400000}}]}):
+                    ev = {"session_id": "s7", "tool_name": "mcp__claude-in-chrome__computer",
+                          "tool_input": {"action": "screenshot"}, "tool_response": resp}
+                    sys.stdin = io.StringIO(json.dumps(ev))
+                    self.assertEqual(run("hook", "post"), "")
+                self.assertEqual(run("meter", "s7").strip(), "tw ~3k")
+            finally:
+                os.environ.pop("TOKENWRIGHT_HOOKS", None)
+                os.environ.pop("TOKENWRIGHT_METER_DIR", None)
+
     def test_bash_counts_only_stdout_and_stderr(self):
         # T-20261116-12: bashEditDiff (files a command edited) is in tool_response but not in context
         with tempfile.TemporaryDirectory() as d:
