@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261219-2 · 2026-12-19 · post nudge dropped; crush prints UTF-8 (0.4.35)
+- because: the owner's runtime-worth verdict (R-20261219-3 in [the prize note](../../ai-docs/research/2026-12-17-runtime-worth-prize.md)): the "trim at the source" note after a big output changed nothing measurable. A piped `tw.py crush` on Windows wrote cp1252, which broke a UTF-8 reader on an em dash.
+- files: scripts/tw.py, SKILL.md, README, tests
+- The post hook now only feeds the meter. `crush` sets stdout to UTF-8.
+
 ### C-20261219-1 · 2026-12-19 · post hook sizes MCP images by pixels, not base64 (0.4.34)
 - because: R-20261219-2 in [the prize note](../../ai-docs/research/2026-12-17-runtime-worth-prize.md): 5 of the 23 post nudges in 60 sessions were browser screenshots, sized by their base64 text, which tells the agent to trim output it cannot trim.
 - files: scripts/tw.py, tests

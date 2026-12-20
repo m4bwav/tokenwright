@@ -48,7 +48,7 @@ Token counts are estimates (characters / 2.3, measured on current Claude models)
 
 The plugin installs two hooks that do nothing until you set `TOKENWRIGHT_HOOKS`:
 
-- `warn`: a note to the agent when it reads a large file whole, or a tool returns very large output, and a meter note each time the session's tool output passes another ~43k tokens (about 100k characters).
+- `warn`: a note to the agent when it reads a large file whole, and a meter note each time the session's tool output passes another ~43k tokens (about 100k characters).
 - `block`: also denies whole reads of large files, so the agent searches and reads a range instead.
 
 ## Works with
