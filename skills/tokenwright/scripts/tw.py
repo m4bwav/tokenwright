@@ -43,7 +43,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.34"
+VERSION = "0.4.35"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -1089,10 +1089,7 @@ def cmd_hook(a):
         if name == "Read" and ((isinstance(resp, dict) and resp.get("type") == "image")
                                or str(inp.get("file_path") or "").lower().endswith(IMAGE_EXT)):
             size = int(IMAGE_TOKENS * CHARS_PER_TOKEN)   # base64 length is not the image's token cost
-        if size >= BIG_OUTPUT_CHARS and name != "Read":
-            msg = ("tokenwright: that %s output was ~%d tokens. Next time trim at the source (head, --stat, -q, "
-                   "head_limit), pipe big JSON or logs through `tw.py crush`, "
-                   "or hand the sweep to a subagent." % (name, tokens(size)))
+        # No "trim at the source" nudge since 0.4.35: it changed nothing measurable (R-20261219-2).
         # A subagent's hooks carry the parent's session_id plus agent_id; its output never reaches
         # the main context, so it stays off the main meter (T-20261116-7).
         note = None if ev.get("agent_id") else meter_add(ev.get("session_id"), name, size)
@@ -1261,7 +1258,7 @@ def _csv_unsafe(v):
 
 def cmd_crush(a):
     try:
-        sys.stdout.reconfigure(errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, ValueError):
         pass
     try:

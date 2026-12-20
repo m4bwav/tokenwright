@@ -347,6 +347,20 @@ class Hook(unittest.TestCase):
                 os.environ.pop("TOKENWRIGHT_HOOKS", None)
                 os.environ.pop("TOKENWRIGHT_METER_DIR", None)
 
+    def test_big_output_gets_no_nudge(self):
+        # 2026-12-19 verdict: the post nudge changed nothing measurable (R-20261219-2), so it is gone
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["TOKENWRIGHT_HOOKS"] = "warn"
+            os.environ["TOKENWRIGHT_METER_DIR"] = d
+            try:
+                ev = {"session_id": "s9", "tool_name": "Bash", "tool_input": {"command": "cat log"},
+                      "tool_response": {"stdout": "x" * 40000, "stderr": ""}}
+                sys.stdin = io.StringIO(json.dumps(ev))
+                self.assertEqual(run("hook", "post"), "")
+            finally:
+                os.environ.pop("TOKENWRIGHT_HOOKS", None)
+                os.environ.pop("TOKENWRIGHT_METER_DIR", None)
+
     def test_meter_skips_subagent_tool_output(self):
         # T-20261116-7: a subagent's tool output never enters the main context
         with tempfile.TemporaryDirectory() as d:
@@ -656,6 +670,15 @@ class CrushTest(unittest.TestCase):
         o = run("crush", str(f), "--save", d, *extra)
         saved = Path(o.strip().splitlines()[-1].split("full output at ")[1])
         return o, saved.read_bytes().decode("utf-8")
+
+    def test_piped_output_is_utf8(self):
+        import subprocess
+        d = tempfile.mkdtemp()
+        env = dict(os.environ, PYTHONIOENCODING="cp1252")
+        r = subprocess.run([sys.executable, str(Path(tw.__file__)), "crush", "-", "--save", d],
+                           input="dash \u2014 here\n".encode("utf-8"), capture_output=True, env=env)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("dash \u2014 here".encode("utf-8"), r.stdout)
 
     def test_needle_kept_and_big_cut(self):
         rows = [{"ts": i, "level": "INFO", "msg": "request %d ok" % i, "svc": "api"} for i in range(100)]
