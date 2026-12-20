@@ -19,7 +19,7 @@ Local offload: finished (2026-12-17, session 8). Chain prompt: [plans/2026-12-17
 - Shipped: `tw.py media` (0.4.28 to 0.4.32), `tw.py startdocs` (0.4.31). Big text output costs ~4x all images.
 - Ruled out with numbers: STT as a direct saver, local triage of tool-results re-reads, local start-doc summaries, a large captions/OCR build, local extract triage of big shell output (recall 0.60), embedding search over big file reads (recall 0.42), local per-chapter book notes (recall 0.67). For text, exact narrowing (grep, head_limit, offset/limit, `tw.py` diff) beats any local summary.
 - Models (R-20261217-7): OCR via Windows Ollama qwen3-vl:8b with `think: false`; embeddings qwen3-embedding:4b; `delegate.py` needs `--model gemma4:12b-mlx` and a timeout (qwen3-coder:30b hangs).
-- Waits on the owner: everlast PR [#57](https://github.com/m4bwav/everlast/pull/57) (HANDOFF cap, ledger ga509e1); g070a51 take ranking for contact sheets (a creative-picks stop point; its agreement test needs his past picks). g11d772 STT stays feeder-only.
+- Waits on the owner: everlast PR [#57](https://github.com/m4bwav/everlast/pull/57) (HANDOFF cap, ledger ga509e1). g070a51 take ranking done 2026-12-19: the local pairwise judge agrees 7/7 when it decides but decides on 7 of 16 picks and cannot say both fail, so pre-sort only (R-20261219-1, `scripts/take_agreement.py`). g11d772 STT stays feeder-only.
 
 ## The improvement grind
 

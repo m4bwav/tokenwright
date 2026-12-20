@@ -71,3 +71,12 @@ Date: 2026-12-17. Command: `tw.py media --days 60` over the owner's transcripts 
 - Test: two chapters of a public-domain book (Giles, The Art of War, chapters II and III, 9 and 13 KB with commentary). gemma4:12b-mlx on the Mac through `delegate.py summarize` (16 to 18 s each, run inside a timeout) listed the chapter's main lessons; the reference was the agent's own list (9 points per chapter), each checked against the text.
 - Results: recall 5/9 on chapter II (3 of 8 lines restated one point) and 7/9 on chapter III, which dropped the chapter's most quoted line ("know the enemy and know yourself"). Pooled 12/18 = 0.67.
 - Verdict: ruled out. At 0.67 the agent would still read the chapter to catch what was missed, so the notes save nothing. Book harvests keep the agent reading, narrowed by chapter with readwright. g2af5b5 closed.
+
+## R-20261219-1 · Take ranking: the local pairwise judge agrees when it speaks, but rarely speaks and never rejects
+- Test (owner confirmed "build" on 2026-12-19): `scripts/take_agreement.py` joins the owner's answered askwright `compare` picks with the artwright-judge verdict made on the same pair (gemma4:26b on the Mac, both orders, rubric artwright-judge v3), from the 2026-10-25 FLUX.3/Klein/Qwen/Z-Image model test. Pairs asked twice count once. Counts only; picks stay on disk.
+- Results, 28 pairs: the owner picked one side on 16, said "neither" on 9, "both" on 3. The judge picked a side on 12 and called a tie (which includes the two orders disagreeing) on 16.
+  - Both decided: 7 of 7 agree (Wilson 95% lower bound ~0.65).
+  - Owner picked, judge abstained: 9 of 16 owner picks (coverage 7/16 = 0.44).
+  - Owner said neither or both, judge still picked: 5 (4 of the 9 "neither" got a winner). A pairwise judge has no way to say "both fail".
+- Film takes (video compare sets: rage_quit, lancers, siege_news, spear_sranc, sketch_table) have no judge runs, so they are untested; ~12 decisive picks exist there.
+- Verdict: no replacement for the owner's or the agent's pick. Allowed use: a pre-sort that puts the judge's winner first when it decides, with a tie meaning "look yourself". It cannot screen out a pair where both takes fail, so the agent still opens the sheet before passing takes on. Token saving is small: the contact sheets cost ~0.74M per 60 days (R-20261217-6) and every sheet is still opened. g070a51 closed as "pre-sort only". Revisit if a judge prompt with an absolute pass/fail step is added, using the same script on new picks.
