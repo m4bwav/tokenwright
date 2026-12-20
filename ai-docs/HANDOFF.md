@@ -71,4 +71,5 @@ In progress (session 1 done 2026-12-17). Plan: [2026-12-17-runtime-worth-continu
 
 - Questions 1-2 done: `tw.py audit` (0.4.33); prize is small, ~1.9M carried cache-read tokens over 60 sessions, 0 re-reads ([R-20261217-11](research/2026-12-17-runtime-worth-prize.md)).
 - Question 3 done 2026-12-19 (gc92752, [R-20261219-2](research/2026-12-17-runtime-worth-prize.md)): hooks are on, but big text output is rare (12 Bash dumps in 60 sessions, the rest are images) and nudges change nothing measurable against a 72% base trim rate; screenshot false alarm fixed in 0.4.34.
-- Next: g3ecb42 research limited to crush on dumps, g6b8e9e A/B of crush, g449d6d verdicts. CUT verdicts go on an askwright page.
+- Questions 4-5 done 2026-12-19 ([R-20261219-3](research/2026-12-17-runtime-worth-prize.md)): hooks can rewrite output (`updatedToolOutput`), but crush on all 12 real Bash dumps keeps 11% of the text and only 19% of what the agent used next, so automatic crush is ruled out.
+- Question 6 (g449d6d) waits on the owner: askwright set `2026-12-19-runtime-verdicts` in the vault (drop the post nudge, park/keep/cut the tokenwright skill, remove the duplicate install). Draft verdict in R-20261219-3. When answered: act, then write `Runtime worth: finished` with the net-worth line.
