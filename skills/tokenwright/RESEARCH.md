@@ -208,3 +208,10 @@ Huyen, *AI Engineering* (ch. 5, 6, 10): lost-in-the-middle placement, memory as 
 - Sources: https://doi.org/10.1145/3832783.3844577
 - Magnitude: minor
 - Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b2-keepers.json)
+
+### R-20261220-1 · 2026-12-20 · Effects of SKILL.md-based context decomposition on the resolve rate, cost, and trajectory of AI coding agents on SWE-bench Verified (replication package)
+- Summary: Lee et al., PLOS ONE: none vs full context vs SKILL.md-split context on all 500 SWE-bench Verified tasks (Claude Sonnet 4.6, GPT-5.4), with per-instance tokens, cost and tool calls. For tokenwright: direct data on what splitting a skill into on-demand parts saves and costs; read the paper's tables before the next tokenwright-skills refresh.
+- Track: subject
+- Sources: https://doi.org/10.5281/zenodo.22129282
+- Magnitude: minor
+- Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b3-keepers.json)
