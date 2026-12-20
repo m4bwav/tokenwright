@@ -79,4 +79,4 @@ Runtime worth: finished (2026-12-19). Plan: [2026-12-17-runtime-worth-continue-p
 
 Net worth: about +43M tokens over the audited sessions, almost all from parking. The runtime half is near zero.
 
-Known edge: the parked index line points at a versioned cache path; after a plugin update run `tidy.py parked doctor`.
+Known edge: the parked index line points at a versioned cache path, and `parked doctor` does not re-resolve a soft-parked plugin skill. After a plugin update, edit the path in the parking manifest and reindex (done by hand for 0.4.35). Candidate tidy.py fix: let doctor resolve soft entries under the plugin cache.
