@@ -43,7 +43,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.33"
+VERSION = "0.4.34"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -1081,6 +1081,11 @@ def cmd_hook(a):
         if name == "Bash" and isinstance(resp, dict) and "stdout" in resp:
             # Only stdout and stderr reach the model; bashEditDiff and the flags do not (T-20261116-12).
             size = len(str(resp.get("stdout") or "")) + len(str(resp.get("stderr") or ""))
+        blocks = resp.get("content") if isinstance(resp, dict) else resp
+        if isinstance(blocks, list) and any(isinstance(b, dict) and b.get("type") == "image" for b in blocks):
+            # MCP content blocks: an image costs by its pixels, not its base64 (R-20261219-2)
+            size = sum(int(IMAGE_TOKENS * CHARS_PER_TOKEN) if b.get("type") == "image" else len(json.dumps(b))
+                       for b in blocks if isinstance(b, dict))
         if name == "Read" and ((isinstance(resp, dict) and resp.get("type") == "image")
                                or str(inp.get("file_path") or "").lower().endswith(IMAGE_EXT)):
             size = int(IMAGE_TOKENS * CHARS_PER_TOKEN)   # base64 length is not the image's token cost

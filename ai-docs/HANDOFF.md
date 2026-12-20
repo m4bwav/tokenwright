@@ -70,4 +70,5 @@ Local offload: finished (2026-12-17, session 8). Chain prompt: [plans/2026-12-17
 In progress (session 1 done 2026-12-17). Plan: [2026-12-17-runtime-worth-continue-prompt.md](plans/2026-12-17-runtime-worth-continue-prompt.md). Baseline: [2026-12-17-savings-audit.md](log/2026-12-17-savings-audit.md).
 
 - Questions 1-2 done: `tw.py audit` (0.4.33); prize is small, ~1.9M carried cache-read tokens over 60 sessions, 0 re-reads ([R-20261217-11](research/2026-12-17-runtime-worth-prize.md)).
-- Next: gc92752 (why it does not fire), then g3ecb42 research limited to crush on dumps, g6b8e9e A/B of crush, g449d6d verdicts. CUT verdicts go on an askwright page.
+- Question 3 done 2026-12-19 (gc92752, [R-20261219-2](research/2026-12-17-runtime-worth-prize.md)): hooks are on, but big text output is rare (12 Bash dumps in 60 sessions, the rest are images) and nudges change nothing measurable against a 72% base trim rate; screenshot false alarm fixed in 0.4.34.
+- Next: g3ecb42 research limited to crush on dumps, g6b8e9e A/B of crush, g449d6d verdicts. CUT verdicts go on an askwright page.
