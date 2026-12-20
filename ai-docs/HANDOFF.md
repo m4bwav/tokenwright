@@ -67,10 +67,16 @@ Local offload: finished (2026-12-17, session 8). Chain prompt: [plans/2026-12-17
 
 ## Runtime worth
 
-In progress (session 1 done 2026-12-17). Plan: [2026-12-17-runtime-worth-continue-prompt.md](plans/2026-12-17-runtime-worth-continue-prompt.md). Baseline: [2026-12-17-savings-audit.md](log/2026-12-17-savings-audit.md).
+Runtime worth: finished (2026-12-19). Plan: [2026-12-17-runtime-worth-continue-prompt.md](plans/2026-12-17-runtime-worth-continue-prompt.md). Evidence: [the prize note](research/2026-12-17-runtime-worth-prize.md), R-20261217-11, R-20261219-2, R-20261219-3. Owner answered the verdict set 2026-12-19.
 
-- Questions 1-2 done: `tw.py audit` (0.4.33); prize is small, ~1.9M carried cache-read tokens over 60 sessions, 0 re-reads ([R-20261217-11](research/2026-12-17-runtime-worth-prize.md)).
-- Question 3 done 2026-12-19 (gc92752, [R-20261219-2](research/2026-12-17-runtime-worth-prize.md)): hooks are on, but big text output is rare (12 Bash dumps in 60 sessions, the rest are images) and nudges change nothing measurable against a 72% base trim rate; screenshot false alarm fixed in 0.4.34.
-- Questions 4-5 done 2026-12-19 ([R-20261219-3](research/2026-12-17-runtime-worth-prize.md)): hooks can rewrite output (`updatedToolOutput`), but crush on all 12 real Bash dumps keeps 11% of the text and only 19% of what the agent used next, so automatic crush is ruled out.
-- Small bug found 2026-12-19: `tw.py crush` piped on Windows writes cp1252 (an em dash broke a UTF-8 reader); reconfigure stdout to UTF-8 as the other commands do, with a test.
-- Question 6 (g449d6d) waits on the owner: askwright set `2026-12-19-runtime-verdicts` in the vault (drop the post nudge, park/keep/cut the tokenwright skill, remove the duplicate install). Draft verdict in R-20261219-3. When answered: act, then write `Runtime worth: finished` with the net-worth line.
+- Parking and the catalog tools: KEEP (about 43.8M tokens saved in the audited sessions).
+- `crush`, `changed`, `score`, `audit`: on-demand tools. Automatic crush: CUT (keeps 19% of what the agent used next).
+- Post-hook "trim at the source" nudge: CUT in 0.4.35. The post hook only feeds the meter.
+- Pre-Read big-file and image warnings: KEEP.
+- The `tokenwright` hub skill: parked on the owner's machine (skillOverrides off plus a PARKED index line). It stays in the plugin for others.
+- Duplicate local install removed; the marketplace install stays.
+- `crush` piped output is UTF-8 since 0.4.35.
+
+Net worth: about +43M tokens over the audited sessions, almost all from parking. The runtime half is near zero.
+
+Known edge: the parked index line points at a versioned cache path; after a plugin update run `tidy.py parked doctor`.
