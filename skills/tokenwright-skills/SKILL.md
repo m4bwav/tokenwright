@@ -6,6 +6,7 @@ metadata:
   version: 0.3.8
 ---
 
+<!-- harvestwright: 2611.19823 https://arxiv.org/abs/2611.19823 tier - 2026-12-21 (step 5) -->
 # tokenwright-skills
 
 A skill costs in three tiers. Fix the most-paid tier first.
@@ -22,6 +23,7 @@ A skill costs in three tiers. Fix the most-paid tier first.
 2. Walk the checklist below for what the script cannot judge.
 3. Report the savings largest first, each with the tokens saved and where they are saved (always, trigger, demand). Weigh "always" savings by how many skills a user has installed; a 100-token cut in a description beats a 1,000-token cut in a reference.
 4. Edit only if asked. Never cut a trigger phrase that evals show the skill needs; re-run the trigger evals after a description change.
+5. Cut only a skill whose suite passes now: in EfficientSkill (https://arxiv.org/abs/2611.19823) pruning a skill that did not work yet lost most of its accuracy, while pruning the working one kept it. After a body cut, re-run the whole suite and keep the cut only if every case that passed still passes and the skill is 5% or more smaller; a smaller saving is a reshuffle, not a cut.
 
 ## Checklist
 
