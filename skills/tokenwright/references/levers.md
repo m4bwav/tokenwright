@@ -20,7 +20,7 @@ Checked 2026-11-15 against code.claude.com/docs and platform.claude.com/docs. So
 ## Context commands
 
 - `/clear` between unrelated tasks: free, and the biggest single saving.
-- `/compact` (with a focus line) is cheap while the cache is warm, expensive after an idle break.
+- `/compact` (with a focus line) is cheap while the cache is warm, expensive after an idle break. Never lower the auto-compact threshold to save: Claude Code at 100.8K instead of 167K cost 1.70x (arXiv 2612.05657).
 - `/rewind` returns to a prefix that is already cached: better than compacting away a dead end.
 - `/context` shows what fills the window. `/usage` shows spend, the cache hit share with the likely cause of the last miss, and each skill's, subagent's and MCP server's share.
 

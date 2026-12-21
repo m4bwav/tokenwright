@@ -717,18 +717,43 @@ def context_sizes(path):
             + int(d.get("cache_creation_input_tokens") or 0) for k, d in load_events(path) if k == "usage"]
 
 
-def window_replay(sizes, window):
-    """Context tokens if the session had compacted at `window`: each time the context passes it,
-    it drops back to the first request's size (system prompt and tools). Rough: the summary is ignored.
+# harvestwright: paper 2612.05657 https://arxiv.org/abs/2612.05657 tier - 2026-12-21
+COMPACT_SUMMARY = 18000     # tokens a compaction leaves above the first request: median of 645 Claude Code
+                            # compactions in the paper's public per-call records (quartiles 12K and 32K)
+QUICK_RECOMPACT = 2         # a compaction this few requests after the last one: too little room left to work
+
+
+def compaction_replay(sizes, window, summary=COMPACT_SUMMARY):
+    """Replay a session as if it compacted at `window` context tokens: (context tokens, compactions, quick).
+    When the context passes `window`, the compaction request sends the whole context once more, and the
+    request after it carries the first request's size plus `summary` plus that request's own new tokens.
+    `quick` counts compactions that follow the previous one within QUICK_RECOMPACT requests. A drop in the
+    transcript itself (its own compaction or /clear) is kept. Not counted: the extra turns, summary output
+    and cache writes that early compaction adds (arXiv 2612.05657 measured those as the bigger cost).
     Idea from tokendoctor (https://github.com/localixai/tokendoctor, MIT), re-implemented."""
     if not sizes:
-        return 0
-    base, drop, total = sizes[0], 0, 0
-    for c in sizes:
+        return 0, 0, 0
+    base = sizes[0]
+    drop = total = compactions = quick = 0
+    prev, last = base, None
+    for i, c in enumerate(sizes):
+        if c - drop < min(c, base):          # the session shrank on its own: replay from its real size
+            drop = 0
         if c - drop > window:
-            drop = max(0, c - base)
+            total += c - drop                # the compaction request re-sends the context
+            compactions += 1
+            if last is not None and i - last <= QUICK_RECOMPACT:
+                quick += 1
+            last = i
+            drop = max(0, c - (base + summary + max(0, c - prev)))
         total += c - drop
-    return total
+        prev = c
+    return total, compactions, quick
+
+
+def window_replay(sizes, window, summary=COMPACT_SUMMARY):
+    """Context tokens if the session had compacted at `window` (see compaction_replay)."""
+    return compaction_replay(sizes, window, summary)[0]
 
 
 def long_share(sizes, limit=LONG_CONTEXT):
@@ -762,9 +787,14 @@ def cmd_score(a):
     carried = sum(s[5] for s in sinks)
     sizes = context_sizes(path)
     ctx = {"context_tokens": sum(sizes), "long_context_share_pct": round(long_share(sizes), 1)}
-    if a.window:
-        ctx["window"] = a.window
-        ctx["context_tokens_at_window"] = window_replay(sizes, a.window)
+    if a.window or a.summary is not None:
+        if a.window <= 0 or (a.summary is not None and a.summary < 0):
+            out("--window must be a positive token count and --summary 0 or more")
+            return 2
+        summary = COMPACT_SUMMARY if a.summary is None else a.summary
+        w, k, q = compaction_replay(sizes, a.window, summary)
+        ctx.update({"window": a.window, "summary_tokens": summary, "context_tokens_at_window": w,
+                    "compactions_at_window": k, "quick_recompactions_at_window": q})
     rt = turn_economics(path)
     if a.json:
         out(json.dumps({"transcript": str(path), "tool_calls": n, **ctx, **({"round_trips": rt} if rt else {}), "waste_per_100_calls": _rate(total_waste, n + (sub["tool_calls"] if sub else 0)), "usage": usage, "waste_by_kind": by_kind,
@@ -790,9 +820,18 @@ def cmd_score(a):
         out("context sent %d tokens; %.0f%% of it in requests above %dK context" % (
             ctx["context_tokens"], ctx["long_context_share_pct"], LONG_CONTEXT // 1000))
     if a.window and sizes:
-        w = ctx["context_tokens_at_window"]
-        out("if compacted at %dK: ~%d context tokens (%+.0f%%; rough, summary ignored)" % (
-            a.window // 1000, w, 100.0 * (w - ctx["context_tokens"]) / max(1, ctx["context_tokens"])))
+        w, k, q = (ctx[x] for x in ("context_tokens_at_window", "compactions_at_window",
+                                    "quick_recompactions_at_window"))
+        out("if compacted at %dK: ~%d context tokens (%+.0f%%), %d compactions, each resending the context "
+            "and leaving ~%dK of summary" % (a.window // 1000, w, 100.0 * (w - ctx["context_tokens"]) /
+                                              max(1, ctx["context_tokens"]), k, ctx["summary_tokens"] // 1000))
+        if q:
+            out("  %d of them came within %d requests of the last: the window leaves no room to work, and "
+                "Claude Code stops a session that keeps re-compacting" % (q, QUICK_RECOMPACT))
+        if k:
+            out("  context tokens only, not cost: the extra turns, output and cache writes are missing. Measured "
+                "in Claude Code (arXiv 2612.05657): compacting at 100.8K instead of 167K cost 1.70x per run "
+                "with tokens sent about flat; never compacting cost 0.94x")
     if sub:
         u = sub["usage"]
         out("subagents %d: turns %d; input %d, cache read %d, cache write %d, output %d tokens (not in the line above)" % (
@@ -1616,6 +1655,8 @@ def main(argv=None):
                    help="compare with the best of the newest N past sessions in the same project")
     s.add_argument("--window", type=int, default=0, metavar="N",
                    help="replay the session as if it compacted at N context tokens")
+    s.add_argument("--summary", type=int, default=None, metavar="N",
+                   help="tokens a compaction leaves above the first request, for --window (default %d)" % COMPACT_SUMMARY)
     s.set_defaults(fn=cmd_score)
     s = sub.add_parser("media", help="rank image, audio and big-output tokens across sessions by offload kind")
     s.add_argument("--days", type=int, default=60)
