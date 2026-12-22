@@ -675,6 +675,31 @@ class TestParking(Base):
         run("unpark", "feed-scan", "--project", self.proj)
         self.assertTrue(os.path.isfile(os.path.join(codex, "feed-scan", "SKILL.md")))
 
+    def test_index_leaves_out_a_deleted_skill_and_forget_drops_its_entry(self):
+        skill(self.user, "feed-scan", FEED)
+        skill(self.user, "painter", PAINT)
+        run("park", "feed-scan", "--project", self.proj)
+        run("park", "painter", "--project", self.proj)
+        lot = os.path.join(self.home, ".agents", "parked-skills")
+        rc, text = run("parked", "forget", "painter", "--project", self.proj)
+        self.assertEqual(rc, 1, text)  # still there: never drop an entry that unpark could restore
+        self.assertIn("painter", tidy.load_manifest("user", self.proj))
+        shutil.rmtree(os.path.join(lot, "painter"))
+        rc, text = run("parked", "index", "--project", self.proj)
+        self.assertEqual(rc, 0, text)
+        for p in (os.path.join(lot, "PARKED.md"), self.cfg("CLAUDE.md")):
+            txt = open(p, encoding="utf-8").read()
+            self.assertNotIn("`painter`", txt)
+            self.assertIn("`feed-scan`", txt)
+        self.assertIn("painter", tidy.load_manifest("user", self.proj))  # a drive may only be away
+        rc, text = run("parked", "doctor", "--project", self.proj)
+        self.assertIn("parked forget painter", text)
+        rc, text = run("parked", "forget", "painter", "--project", self.proj)
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(sorted(tidy.load_manifest("user", self.proj)), ["feed-scan"])
+        rc, text = run("parked", "forget", "painter", "--project", self.proj)
+        self.assertEqual(rc, 1, text)
+
     def test_large_lot_writes_group_summary_and_flags_big_groups(self):
         m = {}
         for i in range(45):

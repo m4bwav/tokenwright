@@ -433,8 +433,13 @@ class Versions(unittest.TestCase):
         root = Path(tw.__file__).resolve().parents[3]
         tidy = (root / "skills" / "tokenwright-catalog" / "scripts" / "tidy.py").read_text(encoding="utf-8")
         self.assertEqual(re.search(r'^VERSION = "([^"]+)"', tidy, re.M).group(1), tw.VERSION)
-        manifest = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["version"], tw.VERSION)
+        for rel in (".claude-plugin/plugin.json", "plugin.json"):
+            self.assertEqual(json.loads((root / rel).read_text(encoding="utf-8"))["version"], tw.VERSION, rel)
+        skills = sorted((root / "skills").glob("*/SKILL.md"))
+        self.assertEqual(len(skills), 3)
+        for p in skills:  # AGENTS.md: a release bumps these too; they sat at 0.3.8 through 0.4.36
+            m = re.search(r'^  version: "?([0-9.]+)"?$', p.read_text(encoding="utf-8"), re.M)
+            self.assertEqual(m.group(1), tw.VERSION, p.parent.name)
 
 
 class CopilotCli(unittest.TestCase):

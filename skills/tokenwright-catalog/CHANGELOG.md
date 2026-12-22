@@ -6,6 +6,11 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261221-2 · 2026-12-21 · Version 0.4.37: the parked index leaves out deleted skills; `parked forget`
+- because: two parked skills whose folders had been deleted on purpose stayed in the index, and `parked find` ranked one of them first with a path to nothing. Re-indexing did not drop them, and the only cure was editing parked.json by hand.
+- files: scripts/tidy.py (gone_skills, forget, reindex, parked_doctor), references/parking.md, ../../tests/test_tidy.py, ../../tests/test_tw.py, versions.
+- `parked index` skips a skill whose SKILL.md is not on disk but keeps its entry, since a drive may only be away; `parked doctor` names it, and `parked forget NAME` drops the entry once the folder is gone. The three SKILL.md `metadata.version` values, left at 0.3.8 since that release, follow the plugin again and a test holds them there. The comment on `parked find` said 92% where the measurement was 91%.
+
 ### C-20261221-1 · 2026-12-21 · Version 0.4.36: `parked find` ranks on each skill's whole description
 - because: two parked skills were never found for questions they answer, and rewriting their index lines by hand fixed only those two. The index line is cut at 150 characters (`index_line`), 108 of 139 lines on that install are cut, and `parked find` ranked nothing but the lines.
 - files: scripts/tidy.py (_line_description, parked_find), ../../tests/test_tidy.py (test_find_reads_past_the_cut_index_line), versions.
