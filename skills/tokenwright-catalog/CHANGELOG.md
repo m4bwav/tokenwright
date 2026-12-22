@@ -6,6 +6,13 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261222-2 · 2026-12-22 · Version 0.4.40: `budget` shows the list that was really sent; ST027 for headers other agents refuse
+- because: R-20261222-3 (a fifth of the list is not on disk), R-20261222-4 (invalid YAML and long descriptions make other agents drop a skill), R-20261222-5.
+- files: scripts/tidy.py (sent_listing, header_faults, lint, budget, offload), SKILL.md Steps 1 and 3, ../tokenwright-skills/evals (fixture), references/rules.md (ST005, ST027, Other agents), ../tokenwright/SKILL.md and ../tokenwright-skills/SKILL.md (quoted descriptions), ../../tests/test_tidy.py, records.
+- `budget` reads the newest session of the folder and prints how many skills and characters it was sent, how many come with Claude Code or from MCP servers, and which are listed by name only. `offload` offers "name-only" entries for unused bundled skills and never writes them.
+- ST027 agrees with PyYAML on 563 real skill, agent and command files. Two of this plugin's own three descriptions held an unquoted colon, so OpenCode, OpenClaw and pi dropped those skills; both are quoted now.
+- The fixture under `tokenwright-skills/evals` is stored as SKILL.txt: Codex, Hermes and OpenCode load every nested SKILL.md, so a made-up bloated skill stood in their lists. A test holds all of this for the plugin's own skills.
+
 ### C-20261222-1 · 2026-12-22 · Version 0.4.38: `conflicts --together`; the scan lists synced and parent-folder skills
 - because: R-20261222-1 (arXiv 2610.25064) and R-20261222-2. `conflicts` compares descriptions, so it cannot find two skills that say how to write the same file, and when both had to stay the only advice was to park one. The scan also missed every skill synced from a claude.ai account and every project skill in a parent folder, so `budget`, `conflicts`, `usage` and `offload` worked on less than half of the real list.
 - files: scripts/tidy.py (synced_roots, project_dirs, managed_copy, synced_off, loaded_together, cmd_together; scan, budgets, conflicts, lint, offload, park, parked suggest and doctor), SKILL.md (Step 2 item 8; other wording tightened to pay for it, and "Source folders only" dropped from the split line since `split` refuses other copies itself), references/rules.md (Two skills that write the same thing), references/parking.md, ../../README.md, ../../tests/test_tidy.py.
@@ -77,7 +84,7 @@ Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/sk
 - An update leaves the old versioned cache folder in place, so the old "path missing" check never fired, and the lookup skipped disabled plugins, which every parked plugin is. `parked index` now re-points entries to the current installPath, and `parked doctor` reports stale ones.
 
 ### C-20261116-1 · 2026-11-16 · Version 0.3.12: token estimates at the measured 2.3 chars a token; Codex budget keeps bytes / 4
-- because: tokenwright T-20261116-10 (real rate 2.28 chars a token; chars/4 under-counts by ~75%).
+- because: the hub's transcript scan of 2026-11-16 (real rate 2.28 chars a token; chars/4 under-counts by ~75%).
 - files: scripts/tidy.py (est_tokens, codex_tokens, budgets, ST016), tests/test_tidy.py, references/rules.md (ST016).
 - Display and ST016 figures use 2.3. Codex's listing budget is still emulated at bytes / 4, as Codex counts it. On the owner's catalog ST016 now flags 12 skill bodies instead of 1 (bodies over ~11.5K chars cost over 5K real tokens when they load); kept as a warning, small ruling.
 

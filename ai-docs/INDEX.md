@@ -2,6 +2,7 @@
 
 - [HANDOFF.md](HANDOFF.md): current state and what waits.
 - [log.md](log.md): session log.
+- [changelog-before-0.4.md](changelog-before-0.4.md): the hub's changes from 0.1.0 to 0.3.15.
 - [decisions/2026-10-30-shape.md](decisions/2026-10-30-shape.md): name, three skills, carried cost, hooks off by default.
 - [research/2026-10-30-token-saving-survey-web.md](research/2026-10-30-token-saving-survey-web.md): Claude Code and API levers, other agents, measured tools.
 - [research/books.md](research/books.md): book candidates and status.

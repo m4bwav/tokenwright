@@ -1,0 +1,78 @@
+# Older test runs: tokenwright
+
+Moved out of [TESTS.md](TESTS.md), newest first. These runs belong to [SKILL.md](SKILL.md) as it was then.
+
+### T-20261116-7 · 2026-11-16 · live probe in Claude Code (VS Code) plus unit test · Windows · bug found and fixed
+- Why: gf6bd83, does the hook meter count subagent tool output?
+- Probe: a subagent made one Grep (a tool the main session had not used). The main session's meter file gained a Grep entry of 975 chars, so subagent output was added to the main meter. Unit test test_meter_skips_subagent_tool_output failed first, passes after the fix (55 of 55).
+- Live check owed: after installing 0.3.7, repeat the probe; the main meter must not change.
+- led to: version 0.3.7.
+
+### T-20261116-6 · 2026-11-16 · hook start time, 7 runs each through Git Bash with a sample event · Windows · study
+- Median wall time per call: finwright PreToolUse guard (Bash, PowerShell, MCP) 423 ms; tokenwright post 122 ms, pre 114 ms; quirkwright 90 ms; evergreen PostToolUse 62 ms; a bare `true` 32 ms (the spawn floor). finwright's guard is the outlier: about 390 ms over the floor on every shell or MCP call. Ledger item for a PR on finwright; tokenwright makes no change.
+- led to: none here.
+
+### T-20261116-5 · 2026-11-16 · transcript scan (400 newest main sessions over 50 KB plus 602 subagent transcripts) · Windows · study, no change
+- Why: ga1faf8. Big output in calls 1-5 looked like state loading that a habit could cut.
+- Result: 131 results of 20k chars or more in calls 1-5, about 787k tokens. Compound `cd && cat` of whole state markdown (HANDOFF, continue prompt, plan, SKILL.md) 51 calls, 306k; compound ranged reads (head, sed -n, tail) 40 calls, 235k; whole cats of other markdown 19 calls, 119k; the rest under 50k each. Only one call cat a whole log.md: tailing logs saves about 0.
+- Use check: in 47 of 65 long cats the session later used at least three identifiers found only before the last 100 lines. The loads were mostly read for a reason, so "outline then range" would add calls more than it saves; the 318k upper bound (keep 25%) does not hold.
+- Verdict: no new habit. Logs are already tailed and the loaded state is used. The cost lever lies with the docs being loaded (HANDOFF length, prompts that stack several files), which belongs to everlast and chainwright, not to tokenwright.
+- led to: none (no new habit).
+
+### T-20261116-4 · 2026-11-16 · claude plugin eval (scripts/ab_eval.py, 3 runs each arm, plugin vs stub) · WSL2 Ubuntu · no saving
+- Why: gc83186. The history-free change-check case, so the stub arm cannot learn tw.py from a recorded turn 1. Case ab-regen-changed: regen.sh swaps a 1,500-line settings.py for a version with two settings changed; no git, no saved copy; the agent writes changes.txt.
+- Result: both arms 3/3. With $0.120 mean (cache read 91.8k, output 210), stub $0.115 (92.4k, 113). Every run in both arms did the same three calls: `cp settings.py $TMPDIR/...`, run regen.sh, `diff`, then write the answer. No arm read the file whole or used tw.py changed.
+- Verdict: ruled out as a saving over the bare model in a single turn. `tw.py changed` only pays when the snapshot must outlive the turn or the session (a file edited by someone else between sessions), which no eval has shown yet.
+- Spend: about $0.70.
+- led to: none (ruled out).
+
+### T-20261116-2 · 2026-11-16 · claude plugin eval 2.1.316 (3 runs each arm, --ablation none twice: plugin vs a stub plugin with no skills or hooks, --keep-temp) · WSL2 Ubuntu · no saving
+- Why: the history cases (multiturn-reread, multiturn-changed) were single-arm, so they had never been A/B tested. The stub copy (plugin.json with an empty skills folder and no hooks) gives them a without arm. Token counts come from each kept sandbox's out/trace.jsonl (message.usage), which fills the "cost only" gap of T-20261116-1.
+- multiturn-reread: both arms 3/3, one Grep, about 64.8k cache read and 81k cache write a run, $0.171 with and $0.169 without. The bare model already answers from a targeted Grep and never re-reads the whole file.
+- multiturn-changed: with 3/3, $0.211 mean, cache read 406k to 507k; stub 2/3 (one judge miss), $0.190 mean, cache read 201k to 347k. Both arms ran `tw.py changed` because the turn-1 history already shows it, so the stub is not a clean baseline. The with arm spent more: bare `python3 tw.py` fails, then two to five calls go to finding the script in the plugin folder.
+- Verdict: no saving from re-read avoidance in either case. Two findings: history cases cannot A/B the plugin because the history teaches the behaviour; and finding tw.py costs extra calls when the model starts from a bare `tw.py`.
+- Spend: about $2.3.
+- led to: T-20261116-13.
+
+### T-20261116-1 · 2026-11-16 · claude plugin eval 2.1.316 (3 runs each arm, with-without, --scaffold, Bash Write Edit granted) · WSL2 Ubuntu, TMPDIR on ext4 · 1/1, no saving
+- Why: the owed long-session A/B (L-004, improvement study seed 1). New case multiturn-long-job: five CI runs, each about 8,000 log lines over three files (build warnings and top code, failed tests, slowest probe), triaged one run at a time into report.csv. Six regex graders check the header and every row, so both arms are held to the same answer. Fixture generated by make_fixture.py; nothing large is tracked.
+- With: pass 3/3 (score 1.00), turns 5, 4, 6 (mean 5.0), cost $0.169, $0.149, $0.176 (mean $0.165).
+- Without: pass 3/3 (score 1.00), turns 6, 6, 5 (mean 5.7), cost $0.169, $0.173, $0.149 (mean $0.164).
+- Tokens: the harness JSON and report give cost, turns and duration per run but no input, output or cache token counts, so cost stands in for tokens.
+- Verdict: no difference. Both arms finish the 15 file steps in about five turns, which means bare Claude already batches the work into a few filtering commands and never pulls the long output into context. The "script repeats" and "trim long output" habits did not pay here because the baseline already does them. A saving would need a job a bare model handles wastefully: output it must read (not filter), or repeats spread over separate user turns.
+- Spend: about $0.98.
+- led to: none (no saving).
+
+### T-20261101-2 · 2026-11-01 · claude plugin eval 2.1.316 (3 runs, single-arm, --scaffold) · WSL2 Ubuntu · 1/1
+- Why: evergreen-tune on multiturn-repeat-job (T-20261101-1 fail). Iteration 1: added 'same again for' to tokenwright-script's description; still 0/3 Write, 2 turns, $0.05 a run. Reverted.
+- Ruling: the job is two commands and answers in two turns. tokenwright-script's own rule says a script pays at three or more steps or when output needs trimming, so the case expected what the skill advises against. Dropped the wrote-script grader; the judge (right counts) stays. Re-run 3/3, $0.15.
+- Harness: the run wrote its own 900 KB session transcript next to turn1.jsonl; now gitignored.
+- led to: L-004.
+
+### T-20261101-1 · 2026-11-01 · claude plugin eval 2.1.316 (1 run each arm, --scaffold, Bash Write Edit granted) · WSL2 Ubuntu, TMPDIR on ext4 · 8/9
+- Why: first run with Bash, on Linux. The read-only sandbox of catalog L-003 came from the eval temp folder on WSL's tmpfs /tmp; with `TMPDIR=$HOME/evaltmp` writes work. Command in AGENTS.md.
+- New cases: outcome-score (tw.py score on a generated transcript), multiturn-changed (snapshot seeded by the scaffold, `tw.py changed` on turn 2), multiturn-repeat-job (third request for the same two-command log summary).
+- action-catalog Δ +1.00, outcome-catalog Δ +0.40 (baseline edits without checking). outcome-find-function, outcome-log, outcome-score Δ 0 (both arms 1.00; the with arm ran tw.py score). multiturn-changed 1.00 (used `tw.py changed`, no whole re-read), multiturn-reread 1.00. History cases now run single-arm (the harness says history carries the plugin into both arms).
+- Fail: multiturn-repeat-job 0.50: right counts, but no script written on the third repeat; "Same again for ..." does not wake tokenwright-script. To evergreen-tune.
+- About $2.0.
+- led to: catalog L-003 resolved.
+
+### T-20261031-1 · 2026-10-31 · claude plugin eval (1 run each, --ablation none) · Windows 11 native · 9/9
+- Why: all four descriptions trimmed to bring the budget back to green (0.2.7). trigger-1..5 and decoy-1..4 pass. About $1.03.
+- led to: none.
+
+### T-20261030-3 · 2026-10-30 · claude plugin eval 2.1.281 (1 run each arm, --scaffold) · Windows 11 native · 1/1
+- Why: first multi-turn case. The harness has no multi-turn cases; `context.history_file` seeds a recorded first turn (`turn1.jsonl`, built by the case's `make_history.py`: settings.py read whole, answer 30) and the scaffold swaps in the edited file before the new prompt.
+- multiturn-reread: 1.00 both arms, 2 turns, $0.31 with vs $0.30 without. Neither arm re-read settings.py whole; both answered 45 and RETRY_LIMIT unchanged. No saving: bare Claude already searches a file it read earlier.
+- Not built: the repeated-job and long-session cases need Bash (scripts, `tw.py changed`, `tw.py score`), which cannot be granted to eval runs on Windows (T-20261030-1). Run them on macOS or Linux.
+- led to: none.
+
+### T-20261030-2 · 2026-10-30 · claude plugin eval 2.1.307 (1 run each, --ablation none) · Windows 11 native · 5/5
+- Why: the fold of skill-tidy changed the hub's and tokenwright-skills' descriptions and added a fourth skill. trigger-1..3 and decoy-1..2 pass; the catalog cases are recorded in ../tokenwright-catalog/TESTS.md (T-20261030-1). About $0.40.
+- led to: none.
+
+### T-20261030-1 · 2026-10-30 · claude plugin eval (3 runs each arm) · owner-pc Windows · 7/7 cases pass
+- Triggers: trigger-1, -2 (tokenwright) and trigger-3 (tokenwright-skills) invoked 3/3 with, 0/3 without. Decoys (OAuth refresh token, CSS design tokens) quiet in both arms. $2.17.
+- Outcomes: outcome-find-function 1.00 both arms, 2 turns, about $0.056 with vs $0.052 without. outcome-log 1.00 both arms, 5-7 turns, about $0.24 with vs $0.27 without. No saving: bare Claude already greps the 2,690-line file and the 4,000-line log instead of reading them whole.
+- Harness: Bash cannot be granted on Windows (no sandbox backend), so outcome cases run with Read, Glob, Grep, Skill only. Grader arm values are with-only or both.
+- led to: L-003.

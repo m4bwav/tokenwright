@@ -1,6 +1,6 @@
 {
   "skill": "tokenwright-skills",
-  "_format": "skill-creator evals.json plus evergreen fields. Fixture evals/fixtures/bloated-skill is a copy of the hub's; keep them the same.",
+  "_format": "skill-creator evals.json plus evergreen fields. Fixture evals/fixtures/bloated-skill is a copy of the hub's; keep them the same. Its SKILL.md is stored as SKILL.txt, because some agents load every nested SKILL.md; fixture.sh renames it.",
   "evals": [
     {
       "id": "trigger-1",

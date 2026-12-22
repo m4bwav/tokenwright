@@ -42,7 +42,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.39"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.40"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -166,6 +166,57 @@ def parse_skill(path):
         "body_lines": len(lines) - body_start, "body_chars": len(body),
         "model_invocable": str(fm.get("disable-model-invocation", "false")).lower() != "true",
     }
+
+
+_CLOSED = {'"': re.compile(r'"(?:[^"\\]|\\.)*"\s*(?:#.*)?$', re.S), "'": re.compile(r"'(?:[^']|'')*'\s*(?:#.*)?$", re.S)}
+
+
+def _value_fault(val):
+    """Why a strict YAML parser refuses this one value, or None."""
+    if val[:1] in _CLOSED:
+        return None if _CLOSED[val[:1]].match(val) else "its quotes do not close where the text ends"
+    if val[:1] in "[{":
+        return None if re.match(r"(?s)(?:\[[^\[\]{}]*\]|\{[^\[\]{}]*\})\s*(?:#.*)?$", val) else "text outside its brackets"
+    if val[:1] in "&*!%@`" or re.match(r"[-?:,\]}](?:\s|$)", val) or val[:1] in ",]}":
+        return "it starts with " + val[:1]
+    if val[:1] in "|>":
+        return "text on the line of the " + val[:1]
+    plain = re.split(r"\s#", val, maxsplit=1)[0]
+    return "a colon and a space in unquoted text" if re.search(r":(?:\s|$)", plain) else None
+
+
+def header_faults(text):
+    """What a strict YAML parser refuses in the front matter. Claude Code and Codex mend part of it, others drop the skill."""
+    out = ["a byte order mark before the first ---"] if text.startswith("\ufeff") else []
+    m = re.match(r"\ufeff?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)", text, re.S)
+    lines = m.group(1).splitlines() if m else []
+    seen, i = set(), 0
+    while i < len(lines):
+        ln = lines[i]
+        i += 1
+        if re.match(r" *\t", ln) and ln.strip():
+            out.append("a tab in the indentation")
+        k = re.match(r"([ \t]*)(?:- +)?([^\s:#'\"-][^\s:]*|'[^']*'|\"[^\"]*\"):(?:[ \t]+(.*))?$", ln)
+        if not k:
+            if ln.strip() and not ln.lstrip().startswith(("#", "- ")) and ln.strip() != "-":
+                out.append("a line that is no `key: value`: " + ln.strip()[:40])
+            continue
+        dent, key, val = len(k.group(1)), k.group(2), (k.group(3) or "").strip()
+        if not dent:
+            if key in seen:
+                out.append("%s is given twice" % key)
+            seen.add(key)
+        more = []  # deeper lines go on with this value, unless it is a map or a list of its own
+        while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip()) > dent):
+            if not val or val.startswith("#"):
+                break
+            more.append(lines[i].strip())
+            i += 1
+        if val and not val.startswith("#") and not re.match(r"[|>][-+0-9]*\s*(?:#.*)?$", val):
+            fault = _value_fault(" ".join([val] + more).strip())
+            if fault:
+                out.append("%s: %s" % (key, fault))
+    return sorted(set(out), key=out.index)
 
 
 # ----------------------------------------------------------------------------- catalog
@@ -549,11 +600,14 @@ def lint_skill(s, catalog=None, sim_threshold=0.45):
         add(("ST002", "warn", "name '%s' differs from its folder '%s' (spec: must match)" % (name, s["dir_name"])))
     if re.search(r"anthropic|claude", name):
         add(("ST003", "error", "name contains a reserved word (anthropic, claude)"))
+    broken = header_faults(read_text(s["path"]))
+    if broken:
+        add(("ST027", "error", "front matter is not valid YAML, so stricter agents drop the skill: %s (quote the value)" % "; ".join(broken[:3])))
     if not desc.strip():
         add(("ST004", "error", "no description: the model has nothing to select on (hosts fall back to the first body line)"))
         return f
     if len(desc) > 1024:
-        add(("ST005", "error", "description is %d chars; the spec caps it at 1,024 and some hosts drop longer ones" % len(desc)))
+        add(("ST005", "error", "description is %d chars; the spec caps it at 1,024, Codex cuts it there and Copilot CLI drops the skill" % len(desc)))
     if len(desc) + len(wtu) > 1536:
         add(("ST006", "error", "description + when_to_use is %d chars; Claude Code truncates the listing at 1,536" % (len(desc) + len(wtu))))
     words = len(desc.split())
@@ -1434,6 +1488,61 @@ CMD_RE = re.compile(r"<command-name>/?([A-Za-z0-9:_-]+)</command-name>")
 CODEX_SKILL_RE = re.compile(r"<skill>\s*<name>([^<]+)</name>")
 
 
+def _listing_entries(text, names):
+    """{name: characters} of a recorded skill listing. A description may hold line breaks; `folder (name)` is one name."""
+    out, cur = {}, None
+    for line in text.split("\n"):
+        m = re.match(r"- (.+?)(?: \([^()]*\))?(?:: |$)", line)
+        if m and m.group(1) in names:
+            cur = m.group(1)
+            out[cur] = 0
+        if cur is not None:
+            out[cur] += len(line) + 1
+    return out
+
+
+def sent_listing(project=None, days=14):
+    """The skill listing that the newest session of this folder got, from its transcript. A disk scan cannot see skills
+    that come with Claude Code or from an MCP server; the listing holds them. None when no recent session shows one.
+    A session of a folder above or below this one counts, a headless one does not (it may run with other settings).
+    The folder is where the session started: later records name whatever folder it had moved to."""
+    here = _slashes(os.path.abspath(project or os.getcwd())).rstrip("/") + "/"
+    for f in sorted(_recent(os.path.join(claude_dir(), "projects", "*", "*.jsonl"), days), key=os.path.getmtime, reverse=True)[:200]:
+        got = start = None
+        try:
+            with open(f, "r", encoding="utf-8", errors="replace") as fh:
+                first = [ln for _, ln in zip(range(80), fh)]
+                if headless_session(first):
+                    continue
+                for line in itertools.chain(first, fh):
+                    if start and '"skill_listing"' not in line:
+                        continue
+                    try:
+                        o = json.loads(line)
+                        start = start or str(o.get("cwd") or "")
+                        there = _slashes(start).rstrip("/") + "/"
+                        if start and not (here.startswith(there) or there.startswith(here)):
+                            break
+                        a = o.get("attachment") or {}
+                        if a.get("type") == "skill_listing" and a.get("isInitial"):
+                            got = (o, a, set(map(str, a["names"])), str(a["content"]))
+                    except (ValueError, AttributeError, KeyError, TypeError):
+                        continue
+        except OSError:
+            continue
+        if got and start:
+            o, a, names, text = got
+            own = a.get("contentWithoutServedSkills")
+            own = own if isinstance(own, str) else text
+            entries = _listing_entries(own, names)
+            disk = {x for s in scan("claude", start) for x in (s["id"], s["name"], os.path.basename(os.path.dirname(s["path"])))}
+            return {"folder": start, "same_folder": _slashes(start).rstrip("/") + "/" == here, "date": str(o.get("timestamp") or "")[:10], "version": o.get("version"), "skills": len(names), "chars": len(text),
+                    "served": sorted(names - set(entries)), "served_chars": len(text) - len(own),
+                    "bundled": {n: c for n, c in sorted(entries.items(), key=lambda e: -e[1]) if n not in disk and ":" not in n},
+                    "name_only": sorted(n for n, c in entries.items() if c <= len(n) + 4)}
+    return None
+
+
 def headless_session(lines):
     """True for a `claude -p` or SDK session (an eval, a script), not a person's: an `sdk` entrypoint, or a working
     folder under the temp directory. A -p child started from an IDE session logs the IDE's entrypoint, so the folder
@@ -2201,6 +2310,18 @@ def cmd_budget(a):
         lines.append("cut at 1,536 in Claude Code: " + ", ".join(b["claude"]["cut_1536"]))
     if b["spec"]["over_1024"]:
         lines.append("over the spec's 1,024: " + ", ".join(b["spec"]["over_1024"]))
+    sent = b["sent"] = sent_listing(a.project) if a.agent in ("claude", "all") else None
+    if sent:
+        lines.append("sent to the newest session here (%s, Claude Code %s%s): %d skills, %s chars (~%s tokens)" % (
+            sent["date"], sent["version"], "" if sent["same_folder"] else ", started in " + sent["folder"],
+            sent["skills"], k(sent["chars"]), k(est_tokens(sent["chars"]))))
+        if sent["bundled"]:
+            lines.append("  %d come with Claude Code, %s chars: %s" % (len(sent["bundled"]), k(sum(sent["bundled"].values())),
+                                                                       ", ".join("%s %s" % (n, k(c)) for n, c in list(sent["bundled"].items())[:5])))
+        if sent["served"]:
+            lines.append("  %d come from MCP servers, %s chars: %s" % (len(sent["served"]), k(sent["served_chars"]), ", ".join(sent["served"][:5])))
+        if sent["name_only"]:
+            lines.append("  %d are listed by name only (over the budget, or set so): %s" % (len(sent["name_only"]), ", ".join(sent["name_only"][:8])))
     out(b, a.json, lines)
     return 0
 
@@ -2249,6 +2370,11 @@ def cmd_offload(a):
     if away["enabledPlugins"] or away["skillOverrides"]:
         lines.append("synced from claude.ai and unused: turn them off there, or merge what you agree to into ~/.claude/settings.json by hand:")
         lines.append(json.dumps(away))
+    sent = sent_listing(a.project)
+    idle = {n: ch for n, ch in (sent or {}).get("bundled", {}).items() if not c.get(n) and n not in sent["name_only"]}
+    if idle:
+        lines.append("come with Claude Code and unused, %s chars a session: merge what you agree to by hand (Claude can still run them by name), or set disableBundledSkills to turn all off:" % k(sum(idle.values())))
+        lines.append(json.dumps({"skillOverrides": dict((n, "name-only") for n in idle)}))
     lines.append("Codex (~/.codex/config.toml), for the same skills if Codex loads them:")
     for s in user_level:
         lines.append('  [[skills.config]]' + NL + '  path = "%s"' % s["path"].replace("\\", "/") + NL + "  enabled = false")

@@ -13,22 +13,30 @@
   "source": null,
   "topic": "ways an AI agent spends fewer tokens on the same result: Claude Code and API cost levers, context habits, scripting repeated work, skill token cost",
   "tier": "fast",
-  "interval_days": 9.33,
-  "last_checked": "2026-11-15",
-  "next_due": "2026-11-24",
-  "verify_at_use": true,
+  "interval_days": 6.22,
+  "last_checked": "2026-12-22",
+  "next_due": "2026-12-27",
+  "verify_at_use": false,
   "volatile_claims": [
     {
       "claim": "Skill descriptions are cut at 1,536 characters",
-      "checked": "2026-11-15"
+      "checked": "2026-12-22",
+      "recheck_days": 30
     },
     {
       "claim": "Main-conversation cache TTL is 1 hour on a subscription, 5 minutes for subagents",
-      "checked": "2026-11-15"
+      "checked": "2026-12-22",
+      "recheck_days": 30
     },
     {
       "claim": "Bash output cap 30,000 characters; MCP output 25k tokens",
-      "checked": "2026-11-15"
+      "checked": "2026-12-22",
+      "recheck_days": 30
+    },
+    {
+      "claim": "PRICES, LONG_PROMPT, FAST_X, IMAGE_PATCH, IMAGE_EDGE and IMAGE_CAP in scripts/tw.py match the pricing and vision pages",
+      "checked": "2026-12-22",
+      "recheck_days": 30
     }
   ],
   "contradiction": null,
@@ -51,18 +59,24 @@
       "m": 0.3,
       "interval_after": null,
       "note": "3 volatile claims hold; new levers folded into levers.md; budget green; beat leads: 0 of 25 (token-saving); cost: searches 0 · fetches 12 · tool calls 25"
+    },
+    {
+      "date": "2026-12-22",
+      "m": 0.4,
+      "interval_after": 6.22,
+      "note": "prices, limits and defaults re-read: price table and image rule in tw.py were out of date; tw.py results added; four papers and the JetBrains test; cost: searches ~12, fetches ~40"
     }
   ],
   "counts": {
     "learnings": 3,
     "changes": 1,
-    "research": 6,
+    "research": 7,
     "tests": 2
   },
   "consolidate_every": 25,
   "tests": {
-    "last_run": "2026-11-01T15:24",
-    "harness": "claude plugin eval",
+    "last_run": "2026-12-22",
+    "harness": "unittest (tests/test_tw.py) and transcript scans; claude plugin eval last on 2026-11-17",
     "env": "WSL2 Ubuntu (Bash evals) + Windows 11 native (triggers)",
     "cases": 10,
     "passed": 10,
