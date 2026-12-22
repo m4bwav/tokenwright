@@ -33,12 +33,32 @@
 
 ## Body sections (`sections`, `split`)
 
-A section is supplementary when its heading names reference material (examples, templates, tables, per-host or per-platform notes, background, troubleshooting, advanced, variants) or its content is mostly code or a table of 8+ rows; core when its heading names steps, a workflow, rules, usage or the report. Only top-level sections are proposed. `split` moves the section's content (the heading stays), shifts its sub-headings up one level, appends to an existing target as another `##` section, adds a contents list past 100 lines, requires a `--when` condition of three words or more, refuses paths outside the skill folder and installed plugin copies, keeps line endings, and backs SKILL.md up.
+A section is supplementary when its heading names reference material (examples, templates, tables, per-host or per-platform notes, background, troubleshooting, advanced, variants) or its content is mostly code or a table of 8+ rows; core when its heading names steps, a workflow, rules, usage or the report. Only top-level sections are proposed. `split` moves the section's content (the heading stays), shifts its sub-headings up one level, appends to an existing target as another `##` section, adds a contents list past 100 lines, requires a `--when` condition of three words or more, refuses paths outside the skill folder, installed plugin copies and synced skills, keeps line endings, and backs SKILL.md up.
 
 ## Similarity
 
 TF-IDF cosine over description words (plus `when_to_use`), smoothed IDF over the listed catalog, stop words and every skill and plugin name word removed, light suffix stripping. 0.45 = possibly confusable, 0.65 = near-duplicate. Siblings are scored because same-family siblings are the documented risk. The numbers are uncalibrated: treat a pair as something to look at, not a verdict.
 
+## Two skills that write the same thing
+
+<!-- harvestwright: 2610.25064 https://arxiv.org/abs/2610.25064 tier A 2026-12-22 -->
+
+Descriptions cannot show this clash. Two skills with nothing in common in theirs may both say how one file or message is written: a handoff note, a changelog entry, a commit message. With both in one context the model follows one and drops the other's rules. `conflicts --together` lists the skills of different plugins that were loaded into one context, from Claude Code transcripts (`--days 30`, `--min 2`). Read both files of a pair and see whether each gives a format for the same thing. If so, best first:
+
+1. One skill owns the format. The other links to it and drops its own rules and example for it.
+2. Both keep their rules and get the same worked example, right by both: at the end of both files, or in one reference file both say to open first. Saying which skill wins does not help, and "follow both" alone leaves most outputs with a mistake.
+3. One file is merged from both, with the example kept.
+
+Optional lines (only while something waits, only with a permission) need two examples, the plain case first, then the full one. A full example alone gets its optional lines copied where nothing calls for them, even when the text beside it says to leave them out. The plain one has a price: needed optional lines go missing more often, so let a script check a line that another program reads. Simpler where you can: no optional lines, each is always written and says `none` when there is nothing, as in the paper's jobs (that form was not tested here).
+
+| Both skills in context | rules followed | outputs with a false optional line | needed optional lines written |
+|---|---|---|---|
+| as they are | 66% | 8 of 32 | 17 of 48 |
+| both open one full example | 85% | 25 of 32 | 34 of 48 |
+| both open a plain and a full example | 89% | 2 of 32 | 25 of 48 |
+
+Measured on two shipped skills that both describe a handoff file, four session notes not used before, four local models. On the six notes where the problem was found (two models) the plain example took false lines from 12 to 5 of 24 outputs and left needed ones at 33 of 44 (35 before). The paper (16 constructed pairs, seven models): 93-99% of rules followed with one skill loaded, 61-62% with both, 90-96% with the same example in both files, 96-99% merged with the example.
+
 ## Rewrite check (`check`, `apply`)
 
-A proposed description passes when it has no lint error, every quoted trigger of the old text is still carried (all its distinctive words appear in the new text, quoted or not), and its closest similarity is reported before and after. `apply` refuses a failing check (unless `--force`), refuses installed plugin copies under `plugins/cache`, keeps the file's other front matter and line endings, and backs the file up under `~/.skill-tidy/backups/`.
+A proposed description passes when it has no lint error, every quoted trigger of the old text is still carried (all its distinctive words appear in the new text, quoted or not), and its closest similarity is reported before and after. `apply` refuses a failing check (unless `--force`), refuses installed plugin copies under `plugins/cache` and skills synced from claude.ai (the next sync overwrites them), keeps the file's other front matter and line endings, and backs the file up under `~/.skill-tidy/backups/`.

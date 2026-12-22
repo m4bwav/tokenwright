@@ -32,6 +32,7 @@ A = claude (default) | codex | copilot | cursor | all.
 import argparse
 import datetime as _dt
 import glob
+import itertools
 import json
 import math
 import os
@@ -196,13 +197,80 @@ def claude_plugin_roots(project=None, include_disabled=False):
     return out
 
 
+def synced_roots(project=None):
+    """Plugins and skills synced from a claude.ai account, which Claude Code lists as well: [(plugin, skills_glob)].
+    plugins/synced/ACCOUNT/manifest.json names each plugin and its current folder (NAME, or NAME~gN); older ones stay
+    beside it. skills/synced/ACCOUNT/ holds single skills, listed as anthropic-skills:NAME unless a synced plugin has
+    the skill. NAME@synced set to false turns a plugin off, and an enabled installed plugin of that name wins."""
+    enabled = (read_json(os.path.join(claude_dir(), "settings.json"), {}) or {}).get("enabledPlugins") or {}
+    taken = {p for p, _ in claude_plugin_roots(project)}
+    out, have = [], set()
+    for man in sorted(glob.glob(os.path.join(claude_dir(), "plugins", "synced", "*", "manifest.json"))):
+        rows = (read_json(man, {}) or {}).get("plugins")
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict) or not row.get("name") or not isinstance(row["name"], str):
+                continue
+            plain = os.path.join(os.path.dirname(man), row["name"])
+            folder = "%s~g%s" % (plain, row.get("generation"))
+            if row.get("generation") in (None, 0, 1) and not os.path.isdir(folder):
+                folder = plain
+            if not os.path.isdir(folder):
+                continue
+            meta = read_json(os.path.join(folder, ".claude-plugin", "plugin.json"), {})
+            meta = meta if isinstance(meta, dict) else {}
+            plugin = str(meta.get("name") or row["name"])
+            on = enabled.get(plugin + "@synced", enabled.get(row["name"] + "@synced", meta.get("defaultEnabled")))
+            if plugin in taken or on is False:
+                continue
+            taken.add(plugin)
+            out.append((plugin, os.path.join(folder, "skills", "*", "SKILL.md")))
+            have.update(os.path.basename(os.path.dirname(f)) for f in glob.glob(out[-1][1]))
+    for f in sorted(glob.glob(os.path.join(claude_dir(), "skills", "synced", "*", "*", "SKILL.md"))):
+        name = os.path.basename(os.path.dirname(f))
+        if name not in have:
+            have.add(name)
+            out.append(("anthropic-skills", glob.escape(f)))
+    return out
+
+
+def synced_off(s):
+    """The setting in ~/.claude/settings.json that stops a synced skill from being listed."""
+    if s["plugin"] == "anthropic-skills":
+        return 'set "anthropic-skills:%s": "off" in skillOverrides' % s["name"]
+    return 'set "%s@synced": false in enabledPlugins' % s["plugin"]
+
+
+def is_synced(path):
+    return any(_norm_dir(path).startswith(_norm_dir(os.path.join(claude_dir(), d, "synced")) + os.sep) for d in ("plugins", "skills"))
+
+
+def managed_copy(path):
+    """Why a SKILL.md must not be changed in place, or None: the next update or sync would overwrite it."""
+    if os.sep.join(("", "plugins", "cache", "")) in _norm_dir(path):
+        return "is an installed plugin copy; edit the plugin's source repository instead"
+    if is_synced(path):
+        return "is synced from claude.ai and the next sync overwrites it; change it or turn it off there"
+    return None
+
+
+def project_dirs(project):
+    """The project folder and its parents up to the repository root (all of them outside a repository): Claude Code
+    reads .claude/skills in each."""
+    out, d = [], os.path.abspath(project)
+    while True:
+        out.append(d)
+        if os.path.exists(os.path.join(d, ".git")) or os.path.dirname(d) == d:
+            return out
+        d = os.path.dirname(d)
+
+
 def roots_for(agent, project=None):
     """[(host, plugin, glob)] of the skill roots a host reads. Claude Code and Codex roots are documented;
     Copilot and Cursor roots follow their skills docs (RESEARCH.md, Hosts) and are re-checked on refresh."""
     h = home()
     j = os.path.join
     per = {
-        "claude": [j(claude_dir(), "skills")] + ([j(project, ".claude", "skills")] if project else []),
+        "claude": [j(claude_dir(), "skills")] + ([j(d, ".claude", "skills") for d in project_dirs(project)] if project else []),
         "codex": [j(h, ".agents", "skills"), j(h, ".codex", "skills")] + ([j(project, ".agents", "skills")] if project else []),
         "copilot": [j(h, ".copilot", "skills"), j(claude_dir(), "skills"), j(h, ".agents", "skills")]
         + ([j(project, ".github", "skills"), j(project, ".claude", "skills"), j(project, ".agents", "skills")] if project else []),
@@ -217,7 +285,7 @@ def roots_for(agent, project=None):
         for r in per[host]:
             out.append((host, None, j(r, "*", "SKILL.md")))
         if host == "claude":
-            out += [("claude", p, g) for p, g in claude_plugin_roots(project)]
+            out += [("claude", p, g) for p, g in claude_plugin_roots(project) + synced_roots(project)]
     return out
 
 
@@ -246,7 +314,10 @@ def scan(agent="claude", project=None):
             if (s["name"], s["desc"]) in mirror:
                 continue
             mirror.add((s["name"], s["desc"]))
-            state = ov.get(s["name"], "on") if not plugin else "on"
+            s["synced"] = is_synced(f)
+            state = ov.get(s["name"], "on") if s["synced"] or not plugin else "on"  # not for installed plugins
+            if s["synced"]:
+                state = ov.get("anthropic-skills:" + s["name"], state)
             s["override"] = state
             s["listed"] = s["model_invocable"] and state in ("on", "name-only")
             s["listed_chars"] = (len(s["name"]) + (0 if state == "name-only" else len(s["desc"]) + len(s["when_to_use"]))) if s["listed"] else 0
@@ -842,13 +913,20 @@ def group_for(name, explicit=None):
     return re.split(r"[-_:]", name.lower())[0]
 
 
+def _by_name(skills, name):
+    """The skill with this id or name; of a local skill and its synced copy, the local one, which can be changed."""
+    return next((s for s in sorted(skills, key=lambda s: bool(s.get("synced"))) if name in (s["id"], s["name"])), None)
+
+
 def park(name, scope="user", project=None, group=None, line=None, soft=False, skills=None):
     """Move one skill out of the scanned roots (or, for a link, remove only the link) and record it.
     soft: Claude Code only, set skillOverrides "off" and leave the folder where it is. Returns the entry."""
     sk = skills if skills is not None else scan("all", project)
-    s = next((x for x in sk if name in (x["id"], x["name"])), None)
+    s = _by_name(sk, name)
     if not s:
         raise ValueError("no skill named %s in any scanned root" % name)
+    if s["synced"]:
+        raise ValueError("%s %s" % (s["id"], managed_copy(s["path"])))
     if s["plugin"]:
         raise ValueError("%s belongs to plugin %s: plugin skills live in a versioned cache and are never moved; "
                          "use `park --plugin %s` to disable the plugin and index its skills" % (s["id"], s["plugin"], s["plugin"]))
@@ -1098,7 +1176,9 @@ def parked_doctor(scope, project=None):
     them: re-resolved here), a parked name that is also active, skill features a plain read loses."""
     m = load_manifest(scope, project)
     probs = []
-    active = {s["name"] for s in scan("all", project)}
+    found = scan("all", project)
+    active = {s["name"] for s in found if not s["synced"]}
+    synced = {x: s for s in found if s["synced"] and s["listed"] for x in (s["name"], s["id"])}
     roots = [_norm_dir(os.path.dirname(os.path.dirname(g))) for _, _, g in roots_for("all", project)]
     for nm in refresh_plugin_paths(dict((k_, dict(v)) for k_, v in m.items()), project):
         probs.append("%s: indexed path is an older plugin version; `parked index` re-points it" % nm)
@@ -1115,6 +1195,9 @@ def parked_doctor(scope, project=None):
                 probs.append("%s: %s/SKILL.md is missing, so the index leaves it out; put it back, or `parked forget %s`" % (nm, p, nm))
         if e["mode"] in ("move", "link") and nm in active:
             probs.append("%s: also active in a scanned root (duplicate)" % nm)
+        if nm in synced:
+            probs.append("%s: a copy synced from claude.ai is still listed (%s), so parking saves nothing; turn it off there, or %s" % (
+                nm, synced[nm]["id"], synced_off(synced[nm])))
         if e.get("features"):
             probs.append("%s: uses %s; the index marks it (unpark)" % (nm, ", ".join(e["features"])))
     for p, why in dangling_links(project, park_dir(scope, project)):
@@ -1271,7 +1354,7 @@ def cmd_parked(a):
             ["%5.2f  %s" % (h[0], h[2]) for h in hits] or ["no parked skill matches; read %s" % idx])
     elif a.action == "suggest":
         c = usage(a.days)
-        sk = [s for s in listed(scan("claude", project)) if c.get(s["name"], 0) == 0 and s["name"] not in m]
+        sk = [s for s in listed(scan("claude", project)) if c.get(s["name"], 0) == 0 and s["name"] not in m and not s["synced"]]
         sk.sort(key=lambda s: -s["listed_chars"])
         lines = ["never used in %d days, largest listing cost first (park with `park <name>`; plugins with `park --plugin <plugin>`):" % a.days]
         for s in sk:
@@ -1308,7 +1391,7 @@ def budgets(skills, window):
     ls = listed(skills)
     chars = sum(s["listed_chars"] for s in ls)
     # Codex renders "- name: description (file: path)" and charges the whole line; the 2% is in tokens (bytes / 4).
-    codex_chars = sum(len("- :  (file: )") + len(s["name"]) + len(s["desc"]) + len(s["path"]) for s in ls)
+    codex_chars = sum(len("- :  (file: )") + len(s["name"]) + len(s["desc"]) + len(s["path"]) for s in ls if not s.get("synced"))
     codex_budget, codex_used = (int(window * 0.02), codex_tokens(codex_chars)) if window else (8000, codex_chars)
     cb, src = claude_char_budget(window)
     return {
@@ -1404,6 +1487,109 @@ def claude_events(days, headless=False):
                         nm = (c.get("input") or {}).get("skill")
                         if nm:
                             yield sid, "skill", str(nm), None
+
+
+SKILL_FILE_RE = re.compile(r"/([^/\s\"']+)/skill\.md\b", re.I)
+SHOWS_FILE_RE = re.compile(r"\s*(?:(?:do|then|time|timeout\s+\S+|[({])\s+)*(?:cat|head|tail|less|more|sed -n|type|gc|get-content)\s", re.I)
+SHELL_PART_RE = re.compile(r"(?:\"[^\"]*\"|'[^']*'|[^|;&\n\"'])+")  # up to a separator that is not inside quotes
+SHELL_SET_RE = re.compile(r"(?:^|[\s;&|(])\$?([A-Za-z_]\w*)\s?=\s?(\"[^\"]*\"|'[^']*'|\$\([^)]*\)|[^\s;&|]+)")
+
+
+def _slashes(text):
+    """One spelling for paths in tool calls: forward slashes, ~ and $HOME written out, C:/ for /c/, case folded on Windows."""
+    t = re.sub(r"[\\/]+", "/", text)
+    t = re.sub(r"(?<![\w.])(?:~|\$HOME|\$env:USERPROFILE)(?=/)", lambda m: re.sub(r"[\\/]+", "/", home()), t)
+    if os.name == "nt":
+        t = re.sub(r"(?<![\w.:/])/([a-zA-Z])/", r"\1:/", t).lower()
+    return t
+
+
+def _printed(cmd):
+    """The parts of a shell command that print a file, with variables set in the same command written out and the folder
+    of the last cd in front: agents often write S=/long/path; cat $S/SKILL.md."""
+    vals = {m.group(1): m.group(2).strip("\"'") for m in SHELL_SET_RE.finditer(cmd)}
+    folder, out = "", []
+    for part in SHELL_PART_RE.findall(cmd):
+        full = part
+        for _ in range(3):  # a variable may be built from another
+            full = re.sub(r"\$\{?(\w+)\}?", lambda m: vals.get(m.group(1), m.group(0)), full)
+        go = re.match(r"\s*(?:cd|pushd|set-location)\s+(\S.*)", full, re.I)
+        if go:
+            folder = go.group(1).strip().strip("\"'")
+        elif SHOWS_FILE_RE.match(part):
+            out.append("%s/ %s" % (folder, full))
+    return out
+
+
+def _loadable(project=None):
+    """What a transcript can name: ({name or id: id}, {skill folder name: [(path prefix, id)]}). Off and parked skills
+    count, since an agent loads those by reading the file; of a versioned cache copy the version is ignored."""
+    names, files = {}, {}
+
+    def add(sid, name, path):
+        names.setdefault(sid, sid)
+        names.setdefault(name, sid)
+        d = os.path.dirname(os.path.abspath(path))
+        names.setdefault((sid.split(":")[0] + ":" if ":" in sid else "") + os.path.basename(d), sid)  # a call may use the folder's name
+        cached = re.match(r"(?i)(.*[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/][^\\/]+[\\/])", d)
+        files.setdefault(_slashes("/" + os.path.basename(d))[1:], []).append((_slashes(cached.group(1) if cached else d + os.sep), sid))
+
+    for s in scan("claude", project):
+        add(s["id"], s["name"], s["path"])
+    for plugin, g in claude_plugin_roots(project, include_disabled=True):
+        for f in sorted(glob.glob(g)):
+            n = parse_skill(f)["name"]
+            add("%s:%s" % (plugin, n), n, f)
+    for nm, e in load_manifest("user", project).items():
+        add(nm, nm.split(":")[-1], os.path.join(e.get("path", ""), "SKILL.md"))
+    return names, files
+
+
+def loaded_together(days, project=None):
+    """Which skills of different plugins were in one context: ({(id, id): contexts}, contexts read). A transcript file is
+    one context, a subagent's its own. Loaded means the Skill tool, a typed /name, or the SKILL.md shown by Read or a
+    shell command. Skills of one plugin are left out (made to work together), and so are eval and script runs."""
+    names, files = _loadable(project)
+    pairs, n = {}, 0
+    for f in _recent(os.path.join(claude_dir(), "projects", "**", "*.jsonl"), days):
+        got = set()
+        try:
+            with open(f, "r", encoding="utf-8", errors="replace") as fh:
+                first = [ln for _, ln in zip(range(80), fh)]
+                if headless_session(first):
+                    continue
+                for line in itertools.chain(first, fh):
+                    if "<command-name>" not in line and ('"tool_use"' not in line or not ('"Skill"' in line or "SKILL.md" in line)):
+                        continue
+                    try:
+                        o = json.loads(line)
+                        content = (o.get("message") or {}).get("content")
+                    except (ValueError, AttributeError):
+                        continue
+                    if isinstance(content, str):
+                        content = [{"type": "text", "text": content}]
+                    for c in content if isinstance(content, list) else []:
+                        if not isinstance(c, dict):
+                            continue
+                        if o.get("type") == "user" and c.get("type") == "text":
+                            got.update(names.get(m) for m in CMD_RE.findall(str(c.get("text"))))
+                        i = c.get("input") if c.get("type") == "tool_use" else None
+                        if not isinstance(i, dict):
+                            continue
+                        if c.get("name") == "Skill":
+                            got.add(names.get(str(i.get("skill"))))
+                            continue
+                        for text in map(_slashes, [str(i.get("file_path") or "")] if c.get("name") == "Read" else _printed(str(i.get("command") or ""))):
+                            got.update(sid for d in SKILL_FILE_RE.findall(text) for pre, sid in files.get(d, ()) if pre in text)
+        except OSError:
+            continue
+        n += 1
+        ids = sorted(got - {None})
+        for i, x in enumerate(ids):
+            for y in ids[i + 1:]:
+                if ":" not in x or ":" not in y or x.split(":")[0] != y.split(":")[0]:
+                    pairs[x, y] = pairs.get((x, y), 0) + 1
+    return pairs, n
 
 
 def codex_events(days):
@@ -1560,9 +1746,9 @@ def _catalog(a):
 
 
 def _find(skills, target):
-    for s in skills:  # a catalog name wins over a same-named folder in the working directory
-        if target in (s["id"], s["name"]):
-            return s
+    s = _by_name(skills, target)  # a catalog name wins over a same-named folder in the working directory
+    if s:
+        return s
     p = target if target.endswith("SKILL.md") else os.path.join(target, "SKILL.md")
     if os.path.isfile(p):
         rp = os.path.realpath(p)
@@ -1618,7 +1804,7 @@ def cmd_lint(a):
             expanded += [os.path.dirname(f) for f in found] or [t]
         else:
             expanded.append(t)
-    targets = [_find(sk, t) for t in expanded] if a.skills else cat
+    targets = [_find(sk, t) for t in expanded] if a.skills else [s for s in cat if not s["synced"]]
     res, lines, worst = [], [], 0
     for s in targets:
         if s is None:
@@ -1629,7 +1815,10 @@ def cmd_lint(a):
             worst = max(worst, SEV[v])
             if SEV[v] >= SEV[a.min]:
                 lines.append("%-5s %s %s: %s" % (v.upper(), r, s["id"], m))
-    lines.append("%d skills checked; %d findings at %s or above" % (len(res), len([1 for r in res for x in r["findings"] if SEV[x["severity"]] >= SEV[a.min]]), a.min))
+    away = 0 if a.skills else len(cat) - len(targets)
+    lines.append("%d skills checked; %d findings at %s or above%s" % (
+        len(res), len([1 for r in res for x in r["findings"] if SEV[x["severity"]] >= SEV[a.min]]), a.min,
+        "; %d synced from claude.ai left out (name one to lint it)" % away if away else ""))
     out(res, a.json, lines)
     return 1 if worst >= 3 else 0
 
@@ -1703,10 +1892,11 @@ def cmd_conflicts(a):
         db = next(s for s in sk if s["id"] == p["b"])["desc"]
         shared_trig = sorted(set(t.lower() for t in triggers(da)) & set(t.lower() for t in triggers(db)))
         p["shared_triggers"] = shared_trig
-        p["suggest_a"] = boundary_clause(sk, p["a"], p["b"])
-        p["suggest_b"] = boundary_clause(sk, p["b"], p["a"])
-        ba = skill_born(next(s for s in sk if s["id"] == p["a"])["path"])
-        bb = skill_born(next(s for s in sk if s["id"] == p["b"])["path"])
+        sa, sb = (next(s for s in sk if s["id"] == p[x]) for x in "ab")
+        p["suggest_a"] = None if sa["synced"] else boundary_clause(sk, p["a"], p["b"])
+        p["suggest_b"] = None if sb["synced"] else boundary_clause(sk, p["b"], p["a"])
+        # A synced copy's file time is the last sync, so it cannot say which skill is newer.
+        ba, bb = ((0, "synced") if s["synced"] else skill_born(s["path"]) for s in (sa, sb))
         # A commit date and a file time are not comparable (a fresh install of an old skill looks new).
         p["newer"] = None if ba[0] == bb[0] or ba[1] != bb[1] else (p["a"] if ba[0] > bb[0] else p["b"])
         p["newer_by"] = ba[1] if ba[1] == bb[1] else "%s/%s" % (ba[1], bb[1])
@@ -1716,12 +1906,30 @@ def cmd_conflicts(a):
         lines.append("     shared words: %s" % ", ".join(p["shared_terms"]))
         if shared_trig:
             lines.append("     same trigger phrase in both: %s" % "; ".join(shared_trig))
-        lines.append("     boundary for %s: %s" % (p["a"], p["suggest_a"]))
-        lines.append("     boundary for %s: %s" % (p["b"], p["suggest_b"]))
+        for s, clause in ((sa, p["suggest_a"]), (sb, p["suggest_b"])):
+            lines.append("     boundary for %s: %s" % (s["id"], clause) if clause else
+                         "     %s is synced from claude.ai: reword it there, or %s" % (s["id"], synced_off(s)))
     heads = name_head_notes(sk)
     for n in heads:
         lines.append("note: names share the first word '%s' across plugins: %s" % (n["head"], ", ".join(n["skills"])))
     out({"pairs": ps, "name_heads": heads} if a.heads else ps, a.json, lines)
+    return 0
+
+
+def cmd_together(a):
+    """Skills loaded into one context (arXiv 2610.25064): descriptions cannot show that two of them write the same file."""
+    found, n = loaded_together(a.days, a.project or os.getcwd())
+    rows = [{"a": x, "b": y, "contexts": c} for (x, y), c in sorted(found.items(), key=lambda r: (-r[1], r[0])) if c >= a.min]
+    lines = ["%d pairs of skills were in one context at least %d times in %d days (%d contexts read)" % (len(rows), a.min, a.days, n)]
+    if not rows:
+        lines = ["no two skills of different plugins were in one context %d times in %d days (%d contexts read)" % (a.min, a.days, n)]
+    lines += ["%4d  %s + %s" % (r["contexts"], r["a"], r["b"]) for r in rows[:30]]
+    if len(rows) > 30:
+        lines.append("      and %d more; --min N shortens the list, --json has all" % (len(rows) - 30))
+    if rows:
+        lines.append("do two of them say how to write the same file or message? One takes over and the other's rules are dropped: "
+                     "see 'Two skills that write the same thing' in references/rules.md")
+    out({"days": a.days, "contexts": n, "together": rows}, a.json, lines)
     return 0
 
 
@@ -1909,8 +2117,8 @@ def cmd_apply(a):
     if not r["ok"] and not a.force:
         print("refused: the check found errors or lost triggers; run `check` to see them, or pass --force")
         return 1
-    if s["plugin"] and "plugins" + os.sep + "cache" in os.path.abspath(s["path"]):
-        print("refused: %s is an installed plugin copy; edit the plugin's source repository instead" % s["path"])
+    if managed_copy(s["path"]):
+        print("refused: %s %s" % (s["path"], managed_copy(s["path"])))
         return 1
     b = set_description(s["path"], new)
     print("wrote %s (backup %s); closest skill now %.2f (%s)" % (s["path"], b, r["max_similarity_after"]["score"], r["max_similarity_after"]["with"]))
@@ -1951,8 +2159,8 @@ def cmd_split(a):
     if not s:
         print("no skill %s" % a.skill)
         return 2
-    if "plugins" + os.sep + "cache" in os.path.abspath(s["path"]):
-        print("refused: %s is an installed plugin copy; edit the plugin's source repository instead" % s["path"])
+    if managed_copy(s["path"]):
+        print("refused: %s %s" % (s["path"], managed_copy(s["path"])))
         return 1
     if not a.when or len(a.when.split()) < 3:
         print("refused: --when must say which tasks need this section (at least three words), so the agent knows when to read it")
@@ -2005,7 +2213,10 @@ def cmd_offload(a):
     sk = listed(_catalog(a))
     unused = [s for s in sk if c.get(s["name"], 0) == 0]
     user_level = [s for s in unused if not s["plugin"]]
-    plugin_level = [s for s in unused if s["plugin"]]
+    plugin_level = [s for s in unused if s["plugin"] and not s["synced"]]
+    used = {s["plugin"] for s in sk if s["synced"] and c.get(s["name"], 0)}
+    away = {"enabledPlugins": {s["plugin"] + "@synced": False for s in unused if s["synced"] and s["plugin"] not in used | {"anthropic-skills"}},
+            "skillOverrides": {s["id"]: "off" for s in unused if s["plugin"] == "anthropic-skills"}}
     save = sum(len(s["desc"]) + len(s["when_to_use"]) for s in user_level)
     entries = dict((s["name"], "name-only") for s in user_level)
     lines = ["unused for %d days: %d skills. name-only keeps them invocable by name and saves ~%s tokens a session." % (
@@ -2020,6 +2231,9 @@ def cmd_offload(a):
         lines.append("plugin skills are not affected by skillOverrides; disable the plugin per project in /plugin (enabledPlugins) if none of its skills is used:")
         for p, names in sorted(by.items()):
             lines.append("  %s: unused %s" % (p, ", ".join(names)))
+    if away["enabledPlugins"] or away["skillOverrides"]:
+        lines.append("synced from claude.ai and unused: turn them off there, or merge what you agree to into ~/.claude/settings.json by hand:")
+        lines.append(json.dumps(away))
     lines.append("Codex (~/.codex/config.toml), for the same skills if Codex loads them:")
     for s in user_level:
         lines.append('  [[skills.config]]' + NL + '  path = "%s"' % s["path"].replace("\\", "/") + NL + "  enabled = false")
@@ -2028,7 +2242,7 @@ def cmd_offload(a):
         lines.append("wrote skillOverrides into %s (backup under %s)" % (p, os.path.join(state_dir(), "backups")))
     elif entries:
         lines.append("dry run; pass --write to merge the Claude Code entries (a backup is kept)")
-    out({"unused": [s["id"] for s in unused], "skillOverrides": entries, "save_tokens_est": est_tokens(save)}, a.json, lines)
+    out({"unused": [s["id"] for s in unused], "skillOverrides": entries, "synced": away, "save_tokens_est": est_tokens(save)}, a.json, lines)
     return 0
 
 
@@ -2213,7 +2427,10 @@ def main(argv=None):
     pc.add_argument("--heads", action="store_true", help="with --json, return {pairs, name_heads}")
     pc.add_argument("--stability", metavar="PAIRS_JSON", help="route each original and paraphrased prompt; report stable, correct, ties")
     pc.add_argument("--scorer", default="overlap", choices=["overlap", "idf"], help="with --stability: word share, or IDF-weighted share")
-    pc.set_defaults(fn=lambda a: cmd_stability(a) if a.stability else cmd_conflicts(a))
+    pc.add_argument("--together", action="store_true", help="skills of different plugins that were loaded into one context, from transcripts")
+    pc.add_argument("--days", type=int, default=30, help="with --together: how far back")
+    pc.add_argument("--min", type=int, default=2, help="with --together: contexts a pair must share")
+    pc.set_defaults(fn=lambda a: cmd_stability(a) if a.stability else cmd_together(a) if a.together else cmd_conflicts(a))
     p = common(sp.add_parser("triggers", help="trigger phrases and key terms of one skill"))
     p.add_argument("skill")
     p.set_defaults(fn=cmd_triggers)

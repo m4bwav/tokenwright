@@ -34,6 +34,7 @@ python tw.py repeats --last 50                 # command sequences repeated acro
 python tw.py skill path/to/plugin              # what each skill costs: always, on trigger, on demand
 python tw.py estimate big.log                  # rough tokens before you load something
 python tw.py catalog conflicts                 # skills that compete for the same prompts (tidy.py)
+python tw.py catalog conflicts --together      # skills of different plugins that were loaded into one session
 ```
 
 `tw.py catalog` forwards to `skills/tokenwright-catalog/scripts/tidy.py`, a second standard-library file: `lint`, `conflicts`, `triggers`, `check`, `apply`, `sections`, `split`, `budget`, `usage`, `offload`, `park`, `unpark`, `parked`, `startup`, `harvest`.
