@@ -215,3 +215,17 @@ Huyen, *AI Engineering* (ch. 5, 6, 10): lost-in-the-middle placement, memory as 
 - Sources: https://doi.org/10.5281/zenodo.22129282
 - Magnitude: minor
 - Applied: none (note from the institutions backfill, technique-harvest candidates/inst-2026-backfill-b3-keepers.json)
+
+### R-20261221-1 · 2026-12-21 · Claude Code 2.1.354: saved effort and auto-compact do not carry to the 5.6 models; old Stats totals were high
+- Summary: Opus 5.6 and Sonnet 5.6 start at medium effort, and an effort level or auto-compact window saved for Opus 5.5 or Sonnet 5.5 is not carried over: set it once more with `/effort` or `/autocompact`. Token totals in the `/usage` Stats view were two to three times too high before this version, and only days whose transcripts are still on disk were corrected: do not compare a saving across it. `tw.py` counts each response once by its request id, so its figures were not affected.
+- Track: subject
+- Sources: https://github.com/anthropics/claude-code/releases/tag/v2.1.354
+- Magnitude: minor
+- Applied: none (kept as a note)
+
+### R-20261221-2 · 2026-12-21 · Two tools that show where context goes: rsim and ContextFacts
+- Summary: rsim (Rust, MIT) replays recorded agent traces against a changed prompt or tool list, reports tokens per prompt section and where the cache prefix breaks, and can drop blocks one at a time to see which matter. ContextFacts labels MCP servers with the tokens their tool definitions cost. Both are read, not run. tw.py already ranks a session's sinks and tokenwright-catalog prices tool definitions; the part neither has is the block-by-block ablation on replayed traces, which costs model calls.
+- Track: subject
+- Sources: https://github.com/runtypelabs/rsim, https://forum.cursor.com/t/contextfacts-nutrition-facts-labels-that-show-what-your-mcp-servers-cost-in-tokens/181152
+- Magnitude: minor
+- Applied: none (kept as a note)
