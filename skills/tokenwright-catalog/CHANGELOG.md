@@ -2,14 +2,14 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
-Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead bundled link) and ST025 (hardcoded credential)
-- because: harvest ac-agent-skills-rubric (awesome-copilot instructions/agent-skills.instructions.md, MIT): of its checklist, relative links to bundled files and no hardcoded credentials were the two mechanical rules lint did not check; the rest were covered (ST001, ST004-ST009, ST016, ST020, ST023) or judgement.
-- files: scripts/tidy.py (missing_bundled_links, bundled_secrets, lint_skill, BODY_RULES), references/rules.md (ST024, ST025), SKILL.md (rule range, version), ../../tests/test_tidy.py (test_missing_bundled_link_and_secret), versions.
-- Measured on the owner's skills: 38 installed skills 35 findings before and after; 267 source skills 296 before, 297 after (the one is a real dead-link set in a partial copy of sfxwright). evals/ and tests/ are skipped because redaction tests hold fake tokens (everlast-capture). Not adopted as checks: script --help (Blender and test scripts would fire), Gotchas section, step counts (judgement).
-
-### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
+Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
+
+### C-20261221-1 · 2026-12-21 · Version 0.4.36: `parked find` ranks on each skill's whole description
+- because: two parked skills were never found for questions they answer, and rewriting their index lines by hand fixed only those two. The index line is cut at 150 characters (`index_line`), 108 of 139 lines on that install are cut, and `parked find` ranked nothing but the lines.
+- files: scripts/tidy.py (_line_description, parked_find), ../../tests/test_tidy.py (test_find_reads_past_the_cut_index_line), versions.
+- Measured on that install with the parked skills' own trigger prompts (262 prompts, 105 skills, no model): the right skill came first for 44% and in the top three for 64% before, 76% and 91% after, at 19 ms a query instead of 3. The variants were compared on one half of the skills and confirmed on the other; leaving out a description's "Not for" part or adding the body's headings gained nothing, so neither is done. Trigger prompts are written by the people who wrote the descriptions, so real wording will do worse than this. The index and what `find` prints stay as short as before; a line whose SKILL.md is gone is ranked on the line alone.
 
 ### C-20261217-4 · 2026-12-17 · Version 0.4.26: conflicts --stability counts ties and no-route honestly
 - because: an independent check found a tie at the top went to the reverse-alphabetical skill and counted as correct and stable, an all-zero result counted as a route, an unknown skill was scored wrong silently, a missing field raised KeyError and bad JSON read as "no pairs".
@@ -54,6 +54,11 @@ Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/sk
 - because: harvest fa-omega-mcp-router (an Apache-2.0 agent framework routes 400 connectors to the prompt with a BM25 tool router). Our parked index is about 38,000 characters and the startup block told agents to read it whole when no active skill fit.
 - files: scripts/tidy.py (parked_find, cmd_parked find, render_index block text), SKILL.md (parking line), ../../tests/test_tidy.py (TestParkedFind), versions.
 - Measured on the owner's 120-line index: tuning set 8 of 10 tasks with the right skill in the top 3; first held-out set exposed two bugs (lines marked (unpark) were skipped, plurals did not match), fixed; second held-out set 6 of 8. A hit costs three lines instead of the whole index; a miss says to read the index.
+
+### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead bundled link) and ST025 (hardcoded credential)
+- because: harvest ac-agent-skills-rubric (awesome-copilot instructions/agent-skills.instructions.md, MIT): of its checklist, relative links to bundled files and no hardcoded credentials were the two mechanical rules lint did not check; the rest were covered (ST001, ST004-ST009, ST016, ST020, ST023) or judgement.
+- files: scripts/tidy.py (missing_bundled_links, bundled_secrets, lint_skill, BODY_RULES), references/rules.md (ST024, ST025), SKILL.md (rule range, version), ../../tests/test_tidy.py (test_missing_bundled_link_and_secret), versions.
+- Measured on the owner's skills: 38 installed skills 35 findings before and after; 267 source skills 296 before, 297 after (the one is a real dead-link set in a partial copy of sfxwright). evals/ and tests/ are skipped because redaction tests hold fake tokens (everlast-capture). Not adopted as checks: script --help (Blender and test scripts would fire), Gotchas section, step counts (judgement).
 
 ### C-20261127-1 · 2026-11-27 · Version 0.4.3: parked plugin entries follow plugin updates
 - because: user report (a parked plugin's index pointed at a cache folder two versions old, so a parked read loaded old instructions); 79 of the owner's parked plugin entries were stale.

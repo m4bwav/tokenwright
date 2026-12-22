@@ -509,6 +509,21 @@ class TestParkedFind(unittest.TestCase):
         self.assertEqual(tidy.parked_find(idx, "quantum chromodynamics"), [])
         self.assertEqual(len(tidy.parked_find(idx, "plan pixel money", top=2)), 2)
 
+    def test_find_reads_past_the_cut_index_line(self):
+        d = tempfile.mkdtemp()
+        far = "Make and check maps of places, coasts and rivers " + "in many careful styles " * 8 + "including hex crawls and subway diagrams."
+        write(os.path.join(d, "maps", "SKILL.md"), "---\nname: maps\ndescription: \"%s\"\nwhen_to_use: on 'draw a treasure chart'\n---\n# m\n" % far)
+        line = tidy.index_line("maps", far)
+        self.assertNotIn("subway", line)
+        idx = os.path.join(d, "PARKED.md")
+        with open(idx, "w", encoding="utf-8") as fh:
+            fh.write("- `maps`: %s `%s/SKILL.md`\n" % (line, os.path.join(d, "maps").replace(os.sep, "/"))
+                     + "- `gone`: Sketch a diagram of a program. `%s/none/SKILL.md`\n" % d.replace(os.sep, "/"))
+        self.assertEqual(tidy.parked_find(idx, "a subway diagram")[0][1], "maps")
+        self.assertEqual(tidy.parked_find(idx, "treasure")[0][1], "maps")
+        self.assertEqual(tidy.parked_find(idx, "sketch the program")[0][1], "gone")  # no file: its line still counts
+        self.assertIn("SKILL.md", tidy.parked_find(idx, "subway")[0][2])  # what is printed stays the short line
+
 
 class TestParking(Base):
     def cfg(self, name):
