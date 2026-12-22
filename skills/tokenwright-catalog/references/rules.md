@@ -43,7 +43,7 @@ TF-IDF cosine over description words (plus `when_to_use`), smoothed IDF over the
 
 <!-- harvestwright: 2610.25064 https://arxiv.org/abs/2610.25064 tier A 2026-12-22 -->
 
-Descriptions cannot show this clash. Two skills with nothing in common in theirs may both say how one file or message is written: a handoff note, a changelog entry, a commit message. With both in one context the model follows one and drops the other's rules. `conflicts --together` lists the skills of different plugins that were loaded into one context, from Claude Code transcripts (`--days 30`, `--min 2`). Read both files of a pair and see whether each gives a format for the same thing. If so, best first:
+Descriptions cannot show this clash. Two skills with nothing in common in theirs may both say how one file or message is written: a handoff note, a changelog entry, a commit message. With both in one context the model follows one and drops the other's rules. `conflicts --together` lists the skills of different plugins that were loaded into one context, from Claude Code transcripts (`--days 30`, `--min 2`). Read both files of a pair and see whether each gives a format for the same thing; a file name that both mention is no sign, most pairs share the names of their maintenance files. If so, best first:
 
 1. One skill owns the format. The other links to it and drops its own rules and example for it.
 2. Both keep their rules and get the same worked example, right by both: at the end of both files, or in one reference file both say to open first. Saying which skill wins does not help, and "follow both" alone leaves most outputs with a mistake.
@@ -57,7 +57,7 @@ Optional lines (only while something waits, only with a permission) need two exa
 | both open one full example | 85% | 25 of 32 | 34 of 48 |
 | both open a plain and a full example | 89% | 2 of 32 | 25 of 48 |
 
-Measured on two shipped skills that both describe a handoff file, four session notes not used before, four local models. On the six notes where the problem was found (two models) the plain example took false lines from 12 to 5 of 24 outputs and left needed ones at 33 of 44 (35 before). The paper (16 constructed pairs, seven models): 93-99% of rules followed with one skill loaded, 61-62% with both, 90-96% with the same example in both files, 96-99% merged with the example.
+Measured on two shipped skills that both describe a handoff file, four session notes not used before, four local models. On the six notes where the problem was found (two models) the plain example took false lines from 12 to 5 of 24 outputs and left needed ones at 33 of 44 (35 before). The paper (16 constructed pairs, seven models): 93-99% of rules followed with one skill loaded, 61-62% with both, 90-96% with the same example in both files (six of the models), 96-99% merged with the example.
 
 ## Rewrite check (`check`, `apply`)
 
