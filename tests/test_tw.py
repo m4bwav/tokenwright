@@ -529,12 +529,58 @@ class CacheBust(unittest.TestCase):
                                            "cache_read_input_tokens": r,
                                            "cache_creation": {"ephemeral_1h_input_tokens": w}}}})
                                  for i, (ts, inp, w, r) in enumerate(rows)), encoding="utf-8")
-            self.assertEqual(tw.cache_busts(p), [(3, 21000, 7200)])
+            self.assertEqual(tw.cache_busts(p), [(3, 21000, 7200, "pause", 3600)])
             text = run("score", str(p))
             self.assertIn("cache hit 49.5%, writes 1h 41800 / 5m 0", text)
             self.assertIn("re-wrote 21000 cache tokens after 2h00m idle", text)
             data = json.loads(run("score", str(p), "--json"))
             self.assertEqual([s["kind"] for s in data["sinks"]], ["cache-bust"])
+
+    def test_each_lost_cache_names_its_cause(self):
+        def request(i, ts, write, read, tool=None):
+            return {"type": "assistant", "requestId": "k%d" % i, "timestamp": "2026-11-01T10:%sZ" % ts, "message": {
+                "id": "k%d" % i, "content": [{"type": "tool_use", "id": "t%d" % i, "name": tool, "input": {}}] if tool
+                else [], "usage": {"input_tokens": 0, "output_tokens": 1, "cache_creation_input_tokens": write,
+                                   "cache_read_input_tokens": read}}}
+        rows = [request(1, "00:00", 4000, 0), request(2, "00:05", 60000, 4000),      # new text, nothing lost
+                {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-11-01T10:03:00Z"},
+                request(3, "03:05", 50000, 4000, "ToolSearch"),                      # after the compaction
+                request(4, "03:08", 51000, 4000),                                    # after the tool load
+                request(8, "12:00", 0, 0),                                           # a limit notice, no request
+                request(5, "13:08", 55500, 0),                                       # after ten idle minutes
+                request(6, "13:10", 300, 55500), request(7, "13:12", 52000, 4000)]   # two seconds, no tool load
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.jsonl"
+            p.write_text("".join(line(r) for r in rows), encoding="utf-8")
+            self.assertEqual(tw.cache_busts(p), [(3, 50000, 180, "compaction", 300), (4, 51000, 3, "tools", 300),
+                                                 (6, 55500, 600, "pause", 300), (8, 52000, 2, "change", 300)])
+            text = json.dumps(json.loads(run("score", str(p), "--json"))["sinks"])
+            self.assertEqual([text.count(w) for w in ("after a compaction", "right after ToolSearch", "after 10m00s idle",
+                                                      "only 0m02s after the last one")], [1, 1, 1, 1])
+            self.assertEqual(text.count("a pause over the cache TTL"), 1)
+
+    def test_a_cache_lives_from_request_to_request_as_long_as_it_was_written_for(self):
+        def score(life, times):
+            rows = []
+            for i, (sent, done, write, read) in enumerate(times):
+                rows += [{"type": "user", "timestamp": "2026-11-01T1%sZ" % sent, "message": {"content": "go"}},
+                         {"type": "assistant", "requestId": "t%d" % i, "timestamp": "2026-11-01T1%sZ" % done,
+                          "message": {"id": "t%d" % i, "content": [], "usage": {
+                              "input_tokens": 0, "output_tokens": 1, "cache_creation_input_tokens": write,
+                              "cache_read_input_tokens": read,
+                              "cache_creation": {"ephemeral_%s_input_tokens" % life: write}}}}]
+            with tempfile.TemporaryDirectory() as d:
+                p = Path(d) / "s.jsonl"
+                p.write_text("".join(line(r) for r in rows), encoding="utf-8")
+                return tw.cache_busts(p), json.dumps(json.loads(run("score", str(p), "--json"))["sinks"])
+        # three minutes of thinking, then a tool: 137 s after the answer, 320 s after the request
+        busts, text = score("5m", [("0:44:00", "0:47:04", 90000, 0), ("0:49:20", "0:49:22", 71000, 20000)])
+        self.assertEqual(busts, [(2, 71000, 320, "pause", 300)])
+        self.assertIn("5m from request to request", text)
+        # 40 minutes do not end a cache written for an hour: something else changed
+        busts, text = score("1h", [("0:00:00", "0:00:09", 90000, 0), ("0:40:00", "0:40:05", 71000, 20000)])
+        self.assertEqual(busts, [(2, 71000, 2400, "change", 3600)])
+        self.assertIn("only 40m00s after the last one", text)
 
 
 # harvestwright: kevintngo-paper-city-skill https://github.com/kevintngo/paper-city-skill tier - 2026-11-28
