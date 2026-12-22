@@ -8,8 +8,15 @@ Entry shape: `### T-YYYYMMDD-n · date · harness · env · passed/total`, then 
 
 ## Runs
 
+### T-20261222-1 · 2026-12-22 · unit tests, planted faults and real files for 0.4.40 · Windows · 156/156
+- The recorded list and ST027: 38 of 38 planted faults are caught (served skills not told apart, another folder's or a script's session used, a changed list taken for a full one, and so on). On one install the parts add up: 88 on disk, 18 bundled and 4 served make the 110 that Claude Code counted.
+- ST027 against PyYAML: 563 real files, no disagreement. Of 20,000 made-up headers it missed 51 and flagged 178 that parse; those start a value with `&`, which YAML reads as a name for an empty value.
+- skillevaluator 1.4.0 `harness-check` on this plugin: before, 4 of 7 agents dropped the hub and tokenwright-skills; after, every agent loads all three.
+- Not run: the paid eval suite. The descriptions kept their words.
+- led to: C-20261222-2.
+
 ### T-20261115-1 · 2026-11-15 · claude plugin eval (with-without, --scaffold) · WSL2, TMPDIR on a real disk · 1/1
-- outcome-catalog: with 1.00, without 0.80, delta +0.20, $0.32. The read-only sandbox block is cleared by the TMPDIR fix from T-20261101-1. The without arm missed `checked-with-tidy` (no tidy call).
+- outcome-catalog: with 1.00, without 0.80, delta +0.20, $0.32. The read-only sandbox block is cleared by the TMPDIR fix of 2026-11-01. The without arm missed `checked-with-tidy` (no tidy call).
 - led to: blocked entry removed from evergreen.json
 
 ### T-20261105-1 · 2026-11-05 · claude plugin eval (--ablation none) · Windows 11 native 2.1.281, WSL2 2.1.316 · 5/6

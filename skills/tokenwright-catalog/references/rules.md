@@ -8,7 +8,8 @@
 | ST002 | warn | name matches the folder name | spec |
 | ST003 | error | name contains `anthropic` or `claude` | Anthropic best practices |
 | ST004 | error | description missing or empty | spec; hosts fall back to the first body line |
-| ST005 | error | description over 1,024 chars | spec; Copilot reported to drop longer ones |
+| ST005 | error | description over 1,024 chars | spec; Copilot CLI drops the skill, Codex cuts it (R-20261222-4) |
+| ST027 | error | front matter that a strict YAML parser refuses: a colon and a space in unquoted text, quotes that close early, a key given twice, a tab in the indentation, a byte order mark | Copilot CLI, OpenClaw, OpenCode and pi drop the skill; Claude Code and Codex mend part of it (R-20261222-4). Quote the value |
 | ST006 | error | description + `when_to_use` over 1,536 chars | Claude Code cuts the listing there |
 | ST007 | warn | over 200 words | skill-creator rewriter: about 100-200 words |
 | ST008 | warn | 40 chars or fewer, or under 8 words | Anthropic: "Helps with documents" is too vague |
@@ -62,3 +63,7 @@ Measured on two shipped skills that both describe a handoff file, four session n
 ## Rewrite check (`check`, `apply`)
 
 A proposed description passes when it has no lint error, every quoted trigger of the old text is still carried (all its distinctive words appear in the new text, quoted or not), and its closest similarity is reported before and after. `apply` refuses a failing check (unless `--force`), refuses installed plugin copies under `plugins/cache` and skills synced from claude.ai (the next sync overwrites them), keeps the file's other front matter and line endings, and backs the file up under `~/.skill-tidy/backups/`.
+
+## Other agents
+
+A skill that works in Claude Code may be missing elsewhere. `skillevaluator harness-check <folder of skills>` (NVIDIA, Apache-2.0, Python 3.12+, `uv tool run --from skillevaluator skillevaluator harness-check ...`) says for seven agents whether a skill loads, loads in part or is dropped, from runs in which the request to the model was recorded. It calls no model. What it finds most: a description over 1,024 characters (Copilot CLI drops the skill), front matter that is not valid YAML, a SKILL.md longer than Codex reads through the shell (about 10,000 tokens), `${CLAUDE_SKILL_DIR}` left as it is outside Claude Code, and `$5` in the text, which Claude Code takes for the fifth argument. Its profiles name the version they were checked on, so an old one can be wrong: on 2026-12-22 it said that Claude Code shows no description for an unquoted colon, while Claude Code 2.1.354 showed it.

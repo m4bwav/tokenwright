@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "skills", "tokenwright-catalog", "scripts")
@@ -427,6 +428,48 @@ class TestLint(Base):
         self.assertIn("ST003", self.rules(PAINT, name="claude-helper"))
         self.assertEqual([r for r in self.rules(PAINT) if r not in ("ST011",)], [])
 
+    def test_a_header_that_strict_yaml_refuses(self):
+        """Checked against PyYAML on 563 real files and 20,000 made-up headers when it was written (T-20261222-1)."""
+        head = lambda text, before="": tidy.header_faults(before + "---\nname: demo\n" + text + "\n---\nbody: is: not read\n")
+        for good in ('description: "Fixes bugs: finds the cause"', "description: Fixes bugs. Use when asked", "description: >-\n  Fixes bugs: all\n  # kept",
+                     "metadata:\n  version: 1.0\n  note: 'a: b'", "allowed-tools: [Bash, Read]", "description: see http://x.y/z or a:b", "description: 'it''s: so'",
+                     'description: "say \\"a: b\\" now"  # note', "description: one\n  two", "# note: x: y\nlicense: MIT", "tags:\n  - one\n  - two", "description: it's fine", "license: MIT # note: x", "one:\n  a: 1\ntwo:\n  a: 2"):
+            with self.subTest(good):
+                self.assertEqual(head(good), [])
+        for bad, why in (("description: Fixes bugs: finds the cause", "description: a colon and a space in unquoted text"),
+                         ("description: one\n  two: three", "description: a colon and a space in unquoted text"),
+                         ("description: Use when:", "description: a colon and a space in unquoted text"),
+                         ("metadata:\n  note: a: b", "note: a colon and a space in unquoted text"),
+                         ("description: 'it's so'", "description: its quotes do not close where the text ends"),
+                         ('description: "Fixes" bugs', "description: its quotes do not close where the text ends"),
+                         ("argument-hint: [file] [mode]", "argument-hint: text outside its brackets"),
+                         ("description: @me", "description: it starts with @"),
+                         ("description: `x` runs", "description: it starts with `"),
+                         ("description: >- text", "description: text on the line of the >"),
+                         ("name: again", "name is given twice"),
+                         ("metadata:\n\tversion: 1", "a tab in the indentation"),
+                         ("just words", "a line that is no `key: value`: just words")):
+            with self.subTest(bad):
+                self.assertEqual(head(bad), [why])
+        self.assertEqual(head("license: MIT", before="\ufeff"), ["a byte order mark before the first ---"])
+        self.assertEqual(tidy.header_faults("no header: here: at all"), [])
+        p = os.path.join(self.user, "demo", "SKILL.md")
+        write(p, "---\nname: demo\ndescription: Fixes bugs: finds the cause. Use when a test fails and nobody knows why.\n---\n# b\n")
+        rc, text = run("lint", os.path.dirname(p), "--project", self.proj)
+        self.assertEqual(rc, 1)
+        self.assertIn("ST027", text)
+        self.assertIn("description: a colon and a space in unquoted text", text)
+
+    def test_apply_writes_a_header_that_strict_yaml_reads(self):
+        p = skill(self.user, "painter", PAINT)
+        new = os.path.join(self.tmp, "new.txt")
+        want = PAINT + " It's for games: sprites, \"icons\" and textures."
+        write(new, want)
+        rc, _ = run("apply", "painter", "--new", new, "--project", self.proj, "--force")
+        self.assertEqual(rc, 0)
+        self.assertEqual(tidy.header_faults(open(p, encoding="utf-8").read()), [])
+        self.assertEqual(tidy.parse_skill(p)["desc"], want)
+
     def test_similar_without_boundary(self):
         skill(self.user, "feed-scan", FEED)
         skill(self.user, "radar-sweep", FEED + " Daily.")
@@ -438,6 +481,19 @@ class TestLint(Base):
         skill(self.user, "feed-scan", FEED + " To sweep daily, use radar-sweep.")
         rc, text = run("lint", "--project", self.proj)
         self.assertNotIn("ST019", text)
+
+
+class TestOwnSkills(unittest.TestCase):
+    """This plugin's own skills load in every agent (R-20261222-4)."""
+
+    def test_headers_lengths_and_no_nested_skill(self):
+        root = os.path.join(os.path.dirname(HERE), "skills")
+        found = sorted(os.path.relpath(os.path.join(d, n), root).replace(os.sep, "/") for d, _, names in os.walk(root) for n in names if n.lower() == "skill.md")
+        self.assertEqual(found, ["%s/SKILL.md" % n for n in ("tokenwright-catalog", "tokenwright-skills", "tokenwright")])  # a nested one is a skill of its own in some agents
+        for rel in found:
+            with self.subTest(rel), open(os.path.join(root, rel), encoding="utf-8") as fh:
+                self.assertEqual(tidy.header_faults(fh.read()), [])
+                self.assertLessEqual(len(tidy.parse_skill(os.path.join(root, rel))["desc"]), 1024)
 
 
 class TestConflictsAndRewrite(Base):
@@ -627,6 +683,100 @@ class TestUsageBudgetOffload(Base):
         self.assertIn("One-rewrite brief", brief)
         self.assertIn("what is new in databases this week", brief)  # matched a trigger, skill not invoked
         self.assertIn("radar-sweep", brief)
+
+
+class TestSentListing(Base):
+    """budget and offload read the listing Claude Code recorded: bundled and MCP server skills are not on disk."""
+
+    def setUp(self):
+        super().setUp()
+        self.work = os.path.abspath(os.sep + "work-not-temp")  # a folder under temp would count as a headless run
+        skill(self.user, "feed-scan", FEED)
+        write(os.path.join(self.user, "graph", "SKILL.md"), "---\nname: graph-windows\ndescription: %s\n---\nbody\n" % PAINT)
+
+    def listing(self, name, own, served=(), cwd=None, entry="cli", age=0, folder="p", initial=True, extra=()):
+        """A transcript with one listing: own and served are {name: description or None}."""
+        line = lambda n, d: "- " + n + (": " + d if d is not None else "")
+        names = lambda skills: [n.split(" (")[0] for n in skills]
+        text = "\n".join(line(n, d) for n, d in own.items())
+        a = {"type": "skill_listing", "isInitial": initial, "content": text, "names": names(own)}
+        if served:
+            a.update(contentWithoutServedSkills=text, names=names(own) + names(served),
+                     content=text + "\n\nFrom MCP servers:\n" + "\n".join(line(n, d) for n, d in served.items()))
+        row = {"type": "attachment", "entrypoint": entry, "cwd": cwd or self.work, "timestamp": "2026-12-22T10:00:00Z", "version": "2.1.354", "attachment": a}
+        p = os.path.join(self.home, ".claude", "projects", folder, name + ".jsonl")
+        write(p, "\n".join(json.dumps(r) for r in [row] + list(extra)) + "\n")
+        os.utime(p, (os.path.getmtime(p) - age,) * 2)
+
+    def sent(self, project=None):
+        rc, text = run("budget", "--project", project or self.work, "--json")
+        self.assertEqual(rc, 0)
+        return json.loads(text)["sent"]
+
+    def test_bundled_and_served_skills_are_told_apart_from_those_on_disk(self):
+        own = {"feed-scan": FEED, "graph (graph-windows)": PAINT, "duo:one": "x", "tall": "Line one.\nTRIGGER when a\n- b: c", "small": "Short."}
+        self.listing("s1", own, {"tasks:plan": "Plan a day."})
+        s = self.sent()
+        self.assertEqual((s["skills"], s["version"], s["date"], s["same_folder"]), (6, "2.1.354", "2026-12-22", True))
+        self.assertEqual(s["bundled"], {"tall": len("- tall: Line one.\nTRIGGER when a\n- b: c") + 1, "small": len("- small: Short.") + 1})
+        self.assertEqual(list(s["bundled"]), ["tall", "small"])  # largest first
+        self.assertEqual((s["served"], s["served_chars"]), (["tasks:plan"], len("\n\nFrom MCP servers:\n- tasks:plan: Plan a day.")))
+        self.assertEqual(s["name_only"], [])
+        text = run("budget", "--project", self.work)[1]
+        self.assertIn("6 skills", text)
+        self.assertIn("2 come with Claude Code", text)
+        self.assertIn("1 come from MCP servers", text)
+        self.assertNotIn("name only", text)
+
+    def test_the_newest_session_of_this_folder_that_a_person_ran_is_used(self):
+        self.listing("old", {"old-one": "x"}, age=500)
+        self.listing("mine", {"mine": "x"}, age=400)
+        self.listing("far", {"far": "x"}, cwd=os.path.abspath(os.sep + "work-not-temp-2"), age=300)
+        self.listing("eval", {"eval": "x"}, entry="sdk-cli", age=200)
+        self.listing("sub", {"sub": "x"}, age=100, folder=os.path.join("p", "mine", "subagents"))
+        self.assertEqual(list(self.sent()["bundled"]), ["mine"])
+        self.assertEqual(list(self.sent(self.work + "-2")["bundled"]), ["far"])
+        self.assertIsNone(self.sent(self.work + "-3"))  # a longer name is another folder
+        inner = self.sent(os.path.join(self.work, "part"))
+        self.assertEqual((list(inner["bundled"]), inner["same_folder"]), (["mine"], False))
+        self.assertIn("started in " + self.work, run("budget", "--project", os.path.join(self.work, "part"))[1])
+
+    def test_the_folder_is_the_one_the_session_started_in(self):
+        """A session moves to other folders; its project skills stay those of the folder it was started in."""
+        start = os.path.join(self.tmp, "start")
+        skill(os.path.join(start, ".claude", "skills"), "house-rules", FEED)
+        moved = os.path.abspath(os.sep + "moved-to")
+        attachment = {"type": "skill_listing", "isInitial": True, "content": "- house-rules: x\n- tall: y", "names": ["house-rules", "tall"]}
+        rows = [{"type": "summary"}, {"type": "user", "entrypoint": "cli", "cwd": start}, {"type": "attachment", "cwd": moved, "version": "2.1.354", "attachment": attachment}]
+        write(os.path.join(self.home, ".claude", "projects", "p", "s1.jsonl"), "\n".join(json.dumps(r) for r in rows) + "\n")
+        with mock.patch.object(tidy, "headless_session", return_value=False):  # the start folder is under temp here
+            s = tidy.sent_listing(start)
+            self.assertEqual((s["folder"], s["same_folder"], list(s["bundled"])), (start, True, ["tall"]))
+            self.assertIsNone(tidy.sent_listing(moved))
+
+    def test_the_last_full_listing_of_a_session_counts(self):
+        row = lambda n, initial: {"type": "attachment", "cwd": self.work, "attachment": {"type": "skill_listing", "isInitial": initial, "content": "- %s: x" % n, "names": [n]}}
+        self.listing("s1", {"first": "x"}, extra=[row("second", True), row("change-only", False), {"type": "attachment", "cwd": self.work, "attachment": {"type": "skill_listing", "isInitial": True}}])
+        self.assertEqual(list(self.sent()["bundled"]), ["second"])
+
+    def test_skills_listed_by_name_only_are_named(self):
+        self.listing("s1", {"feed-scan": None, "big": "A description."})
+        self.assertEqual(self.sent()["name_only"], ["feed-scan"])
+        self.assertIn("1 are listed by name only (over the budget, or set so): feed-scan", run("budget", "--project", self.work)[1])
+
+    def test_offload_offers_unused_bundled_skills_and_never_writes_them(self):
+        call = {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "used"}}]}}
+        self.listing("s1", {"feed-scan": FEED, "used": "In use.", "idle": "Never called.", "quiet": None}, extra=[call])
+        text = run("offload", "--project", self.work)[1]
+        self.assertIn('{"skillOverrides": {"idle": "name-only"}}', text)
+        run("offload", "--project", self.work, "--write")
+        st = json.load(open(os.path.join(self.home, ".claude", "settings.json"), encoding="utf-8"))
+        self.assertEqual(st["skillOverrides"], {"feed-scan": "name-only", "graph-windows": "name-only"})
+
+    def test_no_recorded_session_says_nothing(self):
+        self.assertIsNone(self.sent())
+        self.assertNotIn("newest session", run("budget", "--project", self.work)[1])
+        self.assertNotIn("come with Claude Code", run("offload", "--project", self.work)[1])
 
 
 class TestConfigDir(Base):

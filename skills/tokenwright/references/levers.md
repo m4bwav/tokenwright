@@ -2,19 +2,20 @@
 
 <!-- harvestwright: as-cost-levers https://github.com/anthropics/skills/tree/6e83444/skills/claude-api tier - 2026-12-04 (order of API cost levers) -->
 
-Checked 2026-11-15 against code.claude.com/docs and platform.claude.com/docs. Sources and dates: [RESEARCH.md](../RESEARCH.md). Version-specific numbers drift: re-check on refresh.
+Checked 2026-12-22 against code.claude.com/docs and platform.claude.com/docs. Sources and dates: [RESEARCH.md](../RESEARCH.md). Version-specific numbers drift: re-check on refresh.
 
 ## The prompt cache decides most of the bill
 
-- Each request re-sends the whole context. The cache matches the start of the request exactly, and a hit is billed at 0.1x input or less (0.05x on Opus and Sonnet 5.5, 0.025x on Fable 5.1 and 5.2).
-- Cache breaks (the next turn pays full price): switching model, toggling fast mode, connecting MCP servers or plugins whose tools load up front, loading a deferred tool on Opus 5.5 (63 of 285 `ToolSearch` calls, about 100K tokens each; 0 of 93 on Opus 5.6), compacting, upgrading Claude Code, a skill whose frontmatter names another model, and old images dropped once a request holds too many. Changing effort keeps the cache on the 5.5 models and Fable 5.1 but breaks it on most others.
+- Each request re-sends the whole context. The cache matches the start of the request exactly, and a hit is billed at 0.1x input or less (0.05x on Opus and Sonnet 5.5 and 5.6, 0.025x on Fable 5.1 and 5.2).
+- Cache breaks (the next turn pays full price): switching model, toggling fast mode, connecting MCP servers or plugins whose tools load up front, loading a deferred tool on Opus 5.5 (63 of 285 `ToolSearch` calls, about 100K tokens each; 0 of 93 on Opus 5.6), denying a whole tool, compacting, upgrading Claude Code, a skill whose frontmatter names another model, and old images dropped once a request holds too many. Changing effort keeps the cache from the 5.5 models and Fable 5.1 on, and breaks it on older ones.
 - TTL: a subscription within plan usage gets 1 hour for the main conversation; subagents, forks, compaction, API keys and usage credits get 5 minutes. Settable with `CLAUDE_CODE_PROMPT_CACHE_TTL` and `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`. On the 1-hour TTL a long idle conversation may be compacted (`idleCompaction: false` stops it). It runs from request to request, tool time included (3 of 44,063 requests inside it lost the cache, 345 of 349 beyond). On 5 minutes, wait in shorter slices: a re-read costs 0.1x, a re-write 1.25x.
 - Habit: settle model, plugins and tools, deferred ones too, before a long task.
+- Keep text out before it enters; do not cut it out later. Removing old tool output during a run raised its cost by 38 to 116% with cached input at a tenth of the price: the cache breaks, and the agent takes more steps (arXiv 2611.22238).
+- An idle session can still spend: each firing of a scheduled task, a check-in on a silent background command or a waiting goal (`CLAUDE_CODE_GOAL_CHECKIN_MINUTES=0`), and a message from another session (`crossSessionInbound: hold`) sends the whole context.
 
 ## Rank the fix (leverage)
 
-- Weakest to strongest (after Meadows ch. 6): a setting or cap; a shorter delay; what the agent can see (a meter, `/context`, a short output); a rule (a hook, a script); the goal (what counts as done).
-- A cap stops a disaster but changes no habit. Prefer the highest rung the task allows.
+- Weakest to strongest (after Meadows ch. 6): a setting or cap; a shorter delay; what the agent can see (a meter, `/context`, a short output); a rule (a hook, a script); the goal (what counts as done). Prefer the highest rung the task allows.
 - A hook that only blocks gets worked around at the same cost (a blocked Read becomes `cat`). A hook should name the cheap route.
 
 ## Context commands
@@ -27,27 +28,22 @@ Checked 2026-11-15 against code.claude.com/docs and platform.claude.com/docs. So
 ## What loads when
 
 - CLAUDE.md and AGENTS.md: every turn. Under about 200 lines; workflows go in skills.
-- Skill descriptions: every turn, cut at 1,536 characters. The body loads on invoke; files beside it only when read. `disable-model-invocation: true` removes the description entirely (slash command only).
-- MCP tool schemas: deferred behind tool search when enabled; otherwise every turn. A CLI the agent already knows costs nothing until used, so prefer CLIs where one exists.
+- Skill descriptions: every turn, cut at 1,536 characters each and 1% of the window together (`skillListingBudgetFraction`); past that the least-used skills lose theirs. The body loads on invoke; files beside it only when read. `disable-model-invocation: true` removes the description entirely (slash command only).
+- MCP tool schemas: deferred by default (tool search), only names and server instructions load; every turn where tool search is off. A CLI the agent already knows costs nothing until used, so prefer CLIs where one exists.
 - Fewer tools in view: disable MCP servers and plugins a task does not use; each loaded definition costs every turn, and more tools mean more wrong picks (Berryman and Ziegler, Prompt Engineering for LLMs ch. 8). Too big even for an outline: summarize files, then folders from those summaries (ch. 5).
 - `@file` mentions: the whole file (to the Read cap) plus its directory's CLAUDE.md files, with no tool call, so PreToolUse hooks never see it. `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` passes only paths. VS Code attaches the selection and names the open file; both can be turned off.
-- Subagents and `context: fork` skills: their reads stay in their own context; only the result returns. Give simple ones Haiku. See Subagents below for when they pay.
+- Subagents and `context: fork` skills: their reads stay in their own context; only the result returns. Give simple ones Haiku.
 
-## Subagents: a smaller main context, a bigger bill
+## Subagents
 
-- They move tokens, not remove them. Anthropic measured single agents at about 4x the tokens of chat, multi-agent research about 15x, Claude Code agent teams about 7x a normal session; all count toward the same limits (R-20261031-10).
-- Each one pays a cold start: its own system prompt, tools and CLAUDE.md, and its first request misses the parent's cache. A fork reuses the parent's prefix and hits the cache. Its cache lives 5 minutes (TTL above). `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` drops the extra requests that write their progress summaries.
-- They pay on verbose, independent, read-heavy work whose answer is small: test runs, log reads, doc fetches, many-file sweeps, a review not anchored on your reasoning. The main context keeps a 1,000 to 2,000 token conclusion instead of a 50k-token sweep, and a smaller context answers better (context rot, R-20261031-10).
-- They lose on small lookups (a known file, one grep), on coupled sequential work (plan, implement, test share context), on frequent back-and-forth, and when parallel agents must decide consistently. Re-reading what the subagent read pays twice.
-- Brief like a peer: objective, what is ruled out, output format and a length cap. For big results have it write a file and return the path.
-- Briefing a reasoning model or a high-effort agent: leave out step-by-step instructions, a role and requests to show its reasoning. It plans on its own, and forced paths or roles cost tokens and can lower quality (Koch et al., Prompt Engineering in the Enterprise, sec. 6.4). Name the assumptions already ruled out instead.
-- Cheaper first: a script or hook that filters output (a 10k-line log to a few hundred tokens) costs no second model. For cheap sweeps, override the built-in Explore with a `model: haiku` agent of the same name.
-- No public size threshold exists; check with `/usage` (per-subagent share) or `tw.py score` before and after.
+They move tokens out of the main context and add to the bill. When they pay, and how to brief one: [subagents.md](subagents.md).
 
 ## Output caps
 
-- Bash output is capped at 30,000 characters (`BASH_MAX_OUTPUT_LENGTH`, at most 150,000), file reads at 25k tokens, MCP output at 25k tokens (`MAX_MCP_OUTPUT_TOKENS`, warning at 10k; text past 50,000 characters goes to a file). Caps stop disasters; they do not make 29,000 characters cheap.
-- A PreToolUse hook can rewrite noisy commands (the docs' example keeps the last 100 lines of test output). tokenwright's own hooks warn instead.
+- Bash: up to 30,000 characters reach the model. A longer result goes to a file and leaves a 2,000-character preview; a failed command keeps a 10,000-character head and tail. File reads and MCP output stop at 25k tokens (`MAX_MCP_OUTPUT_TOKENS`; text past 50,000 characters goes to a file).
+- `bashOutputMaxChars` in settings moves the Bash limit (4,000 to 128,000; it overrides `BASH_MAX_OUTPUT_LENGTH`). A low cap is an output lever with a measured saving: keeping 2,000 tokens of each tool output cut cost 14 and 26% on two models in Codex, with no detectable loss of success (arXiv 2612.05657). Not measured on Claude Code: see what a limit would keep out with `tw.py results`, set 10,000, compare a week.
+- After a model or effort change, check how much tool text a request takes in: `tw.py results`. Opus 5.6 took in 2.7 times as much as Opus 5.5 at medium effort (one maintainer's sessions, different tasks), and range reads returned exactly the lines asked for, so the agent asks for it (R-20261222-1).
+- A PreToolUse hook can rewrite noisy commands (the docs' example keeps the last 100 lines of test output).
 
 ## Format and lint in a hook, failures only
 
@@ -58,29 +54,17 @@ Checked 2026-11-15 against code.claude.com/docs and platform.claude.com/docs. So
 
 ## API side
 
-Batches, caching breakpoints, model choice and token counting on the API: [api-levers.md](api-levers.md).
-
-## Search, not retrieval, for code
-
-- Claude Code dropped an early RAG design for agentic search (grep, glob, reads), reportedly for simplicity, freshness and privacy (secondary source, R-20261101-1). For code, a CODEMAP and search beat a chunking pipeline; RAG fits big document sets outside the repository.
-- When a tool must retrieve (an MCP search tool, docs RAG), return the top few reranked results, not every match: extra chunks cost tokens, and models attend most to the first and last pieces. Search small, read wide only around hits; grep then a ranged read is the agent form (Iusztin and Labonne, LLM Engineer's Handbook, sec. 97 and 219).
-- Before paying for a summary of long text, try selecting: keep the sentences most relevant to the question and least like those already kept (MMR), and stop at a word budget. No model call, original wording (Zhai and Massung, Text Data Management and Analysis, sec. 16.2). Unmeasured here.
-- Before retrieved text enters the context, drop copies and off-topic passages, and reuse what an earlier turn returned instead of searching again. For a whole-corpus question, answer from a summary or graph index (a CODEMAP) and drill down only where it points (Wei and Wu, Advanced Retrieval-Augmented Generation, sec. 3.3, 4.4, 7.2).
-
-## Result caching
-
-- Cache expensive tool results (web fetches, searches, slow commands) by an exact hash of the input, with an expiry; a repeat costs nothing.
-- Avoid semantic caching (reuse for a similar input) unless a measured hit rate justifies its tuning and false hits (Huyen, AI Engineering ch. 10).
+Batches, caching breakpoints, model choice and token counting on the API: [api-levers.md](api-levers.md). Code search against retrieval, and caching tool results: [retrieval.md](retrieval.md).
 
 ## Popular add-ons, measured by others
 
-An independent test reported "caveman" style output compression saving about 8.5% (claimed 65%), and another found it no better than asking for brief answers. Doubt large claims for output-style tools; measure with `tw.py score`.
+JetBrains ran [paired tests on Claude Code](https://blog.jetbrains.com/ai/2026/07/rtk-claude-code-token-savings/): "caveman" output style saved 8.5% (claimed 65%); rtk, a hook that compresses command output (claimed 60 to 90%), saved nothing and cost 7.6% more at low effort. Its hook saw a fifth of the tool output, yet its own counter reported 96 million tokens saved. In Codex, filters for single commands touched 3 of 3,451 outputs, because agents chain commands (arXiv 2612.05657). Compare bills, not what a tool says it cut.
+
+Code Mode (experimental, off; `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`) lets Claude write JavaScript that makes the tool calls and returns only what it needs. The docs give no saving.
 
 ## Recent changes (from the beat)
 
-- Claude Code 2.1.311: sessions past 200k tokens compact and continue instead of stopping; CLAUDE.md is re-read after auto-compaction.
-- Read shows only about the first 37k characters of a very long one-line tool result (community report): a huge one-line JSON may not reach the model whole.
-- 2.1.321: background command output over 1,000 characters reaches the model as its start and end only.
+- 2.1.334: on 1M models auto-compact starts near 400K (`/autocompact` moves it). 2.1.354: Opus 5.6 and Sonnet 5.6 are the defaults, start at medium effort, and ignore the effort and compact window saved for 5.5.
 - A session that feels expensive: read the cache line in `/usage`, or `cache_creation_input_tokens` in `tw.py score --json`.
 
 ## Volatile text and tokens per task (arXiv 2607.06906)
