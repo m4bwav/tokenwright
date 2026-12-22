@@ -496,23 +496,66 @@ class Window(unittest.TestCase):
     def test_replay_and_long_share(self):
         sizes = [100, 300, 500, 700]
         self.assertEqual(tw.window_replay(sizes, 1000), 1600)
-        self.assertEqual(tw.window_replay(sizes, 400), 100 + 300 + 100 + 300)
+        self.assertEqual(tw.compaction_replay(sizes, 1000), (1600, 0, 0))
+        # passes 400 at 500 and 700: each compaction re-sends the context (500, then 500), and the next
+        # request carries the first request (100) plus the summary (0 here) plus its own growth (200)
+        self.assertEqual(tw.compaction_replay(sizes, 400, summary=0), (100 + 300 + 500 + 300 + 500 + 300, 2, 1))
         self.assertAlmostEqual(tw.long_share(sizes, 400), 75.0)
+
+    # harvestwright: paper 2612.05657 https://arxiv.org/abs/2612.05657 tier - 2026-12-21
+    def test_replay_summary_floor_and_edges(self):
+        sizes = [20, 60, 100, 140, 180]
+        total, k, q = tw.compaction_replay(sizes, 120, summary=30)
+        # passes 120 at 140: compaction sends 140, then 20 + 30 + 40 = 90; 180 becomes 130 > 120: again
+        self.assertEqual((k, q), (2, 1))
+        self.assertEqual(total, 20 + 60 + 100 + 140 + 90 + 130 + 90)
+        self.assertEqual(tw.compaction_replay([], 100), (0, 0, 0))
+        self.assertEqual(tw.compaction_replay([0, 0], 100), (0, 0, 0))
+        # a drop in the transcript itself (its own /compact) is kept, never negative
+        total, k, _q = tw.compaction_replay([20, 60, 150, 30, 40], 100, summary=10)
+        self.assertEqual(k, 1)
+        self.assertEqual(total, 20 + 60 + 150 + (20 + 10 + 90) + 30 + 40)
+        # one request that grows past the window on its own is sent whole
+        self.assertEqual(tw.compaction_replay([20, 150], 100, summary=10), (20 + 150 + 150, 1, 0))
+        # a window below the floor re-compacts on every request
+        _t, k, q = tw.compaction_replay([50, 60, 70, 80], 55, summary=10)
+        self.assertEqual((k, q), (3, 2))
 
     def test_score_window_json(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "s.jsonl"
             recs = []
-            for i, cr in enumerate((1000, 300000, 500000)):
+            for i, cr in enumerate(range(20000, 320001, 20000)):
                 recs.append(line({"type": "assistant", "requestId": "w%d" % i, "message": {"id": "w%d" % i,
                                   "usage": {"input_tokens": 0, "output_tokens": 1, "cache_read_input_tokens": cr},
                                   "content": []}}))
             p.write_text("".join(recs), encoding="utf-8")
             data = json.loads(run("score", str(p), "--json", "--window", "200000"))
-            self.assertEqual(data["context_tokens"], 801000)
-            self.assertEqual(data["context_tokens_at_window"], 3000)
-            self.assertAlmostEqual(data["long_context_share_pct"], 62.4)
-            self.assertIn("if compacted at 200K", run("score", str(p), "--window", "200000"))
+            self.assertEqual(data["context_tokens"], sum(range(20000, 320001, 20000)))
+            self.assertEqual(data["summary_tokens"], tw.COMPACT_SUMMARY)
+            want = tw.compaction_replay(list(range(20000, 320001, 20000)), 200000)
+            self.assertEqual((data["context_tokens_at_window"], data["compactions_at_window"],
+                              data["quick_recompactions_at_window"]), want)
+            self.assertEqual(data["compactions_at_window"], 1)
+            text = run("score", str(p), "--window", "200000")
+            self.assertIn("if compacted at 200K", text)
+            self.assertIn("1 compactions", text)
+            self.assertIn("not cost", text)
+            data = json.loads(run("score", str(p), "--json", "--window", "100000", "--summary", "0"))
+            self.assertEqual(data["summary_tokens"], 0)
+            self.assertGreaterEqual(data["compactions_at_window"], 2)
+
+    def test_score_window_rejects_bad_values(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.jsonl"
+            p.write_text(line({"type": "assistant", "requestId": "w", "message": {"id": "w", "usage": {
+                "input_tokens": 5, "output_tokens": 1}, "content": []}}), encoding="utf-8")
+            for args in (("--window", "-5"), ("--window", "100", "--summary", "-1"), ("--summary", "10")):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = tw.main(["score", str(p)] + list(args))
+                self.assertEqual(rc, 2, args)
+                self.assertIn("--window must be", buf.getvalue(), args)
 
 
 # harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
