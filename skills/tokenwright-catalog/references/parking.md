@@ -27,4 +27,4 @@ The index header tells it: when a line matches, read that SKILL.md in full, trea
 
 ## Choosing what to park
 
-`parked suggest --days 30` lists listed skills with no invocation in the transcripts, largest listing cost first. A skill used monthly looks unused over 30 days: ask the user before parking. Keep groups at 8 or fewer (`--group`); `park` warns when a group grows past that. Check with `parked doctor` after any plugin update.
+`parked suggest --days 30` lists listed skills with no invocation in the transcripts, largest listing cost first. A skill used monthly looks unused over 30 days: ask the user before parking. Keep groups at 8 or fewer (`--group`); `park` warns when a group grows past that. Check with `parked doctor` after any plugin update. A parked skill whose folder was deleted is left out of the index; `parked forget NAME` drops its entry, and refuses while the folder is still there.

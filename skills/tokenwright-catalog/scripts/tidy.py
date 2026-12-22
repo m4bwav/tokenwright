@@ -41,7 +41,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.36"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.37"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -1057,10 +1057,28 @@ def refresh_plugin_paths(m, project=None):
     return changed
 
 
+def gone_skills(m):
+    """Parked names whose SKILL.md is not on disk (deleted by hand, or on a drive that is not there)."""
+    return sorted(nm for nm, e in m.items() if not os.path.isfile(os.path.join(e.get("path", ""), "SKILL.md")))
+
+
+def forget(name, scope="user", project=None):
+    """Drop the entry of a parked skill whose folder is gone; refuses while the skill is still there."""
+    m = load_manifest(scope, project)
+    if name not in m:
+        raise ValueError("%s is not parked (%s)" % (name, manifest_path(scope, project)))
+    if name not in gone_skills(m):
+        raise ValueError("%s is still at %s; unpark it, or delete the folder first" % (name, m[name]["path"]))
+    m.pop(name)
+    save_manifest(scope, project, m)
+
+
 def reindex(scope, project=None, hosts=("claude", "codex")):
     m = load_manifest(scope, project)
     if refresh_plugin_paths(m, project):
         save_manifest(scope, project, m)
+    for nm in gone_skills(m):
+        m.pop(nm)  # left out of the index only: the manifest keeps the entry and doctor names it
     tidy_cmd = "python %s" % os.path.abspath(__file__).replace("\\", "/")
     full, block, big = render_index(m, tidy_cmd)
     d = park_dir(scope, project)
@@ -1094,7 +1112,7 @@ def parked_doctor(scope, project=None):
                 new = [g for pl, g in claude_plugin_roots(project, include_disabled=True) if pl == plugin]
                 probs.append("%s: plugin path moved (update?); `parked index` re-points it" % nm if new else "%s: path gone (plugin uninstalled?)" % nm)
             else:
-                probs.append("%s: %s/SKILL.md is missing" % (nm, p))
+                probs.append("%s: %s/SKILL.md is missing, so the index leaves it out; put it back, or `parked forget %s`" % (nm, p, nm))
         if e["mode"] in ("move", "link") and nm in active:
             probs.append("%s: also active in a scanned root (duplicate)" % nm)
         if e.get("features"):
@@ -1159,7 +1177,7 @@ def cmd_unpark(a):
 
 # parked find: BM25 over the parked skills, so an agent opens one line instead of the whole index. It ranks on each
 # skill's own description, not only on its index line: the line is cut at 150 characters, and on 262 trigger prompts of
-# 105 parked skills the lines alone put the right skill in the top three for 64%, the descriptions for 92% (2026-12-21).
+# 105 parked skills the lines alone put the right skill in the top three for 64%, the descriptions for 91% (2026-12-21).
 # Idea from a harvest of an open-source agent framework's BM25 tool router; written fresh.
 FIND_STOP = set("a an and are as at be by for from in into is it its of on or the this to use used when whenever with without not your you any".split())
 
@@ -1216,7 +1234,17 @@ def parked_find(index_path, query, top=3):
 def cmd_parked(a):
     project = a.project or os.getcwd()
     m = load_manifest(a.scope, project)
-    if a.action == "index":
+    if a.action == "forget":
+        if len(a.args) != 1:
+            print("usage: parked forget NAME")
+            return 2
+        try:
+            forget(a.args[0], a.scope, project)
+        except ValueError as ex:
+            print("refused: %s" % ex)
+            return 1
+        print("forgot %s; index %s" % (a.args[0], reindex(a.scope, project)[0]))
+    elif a.action == "index":
         idx, targets, toks, big = reindex(a.scope, project)
         out({"index": idx, "targets": targets, "block_tokens": toks, "big_groups": big}, a.json,
             ["index %s, block ~%s tokens written to %s" % (idx, k(toks), ", ".join(targets))] + (["groups over 8: " + ", ".join(big)] if big else []))
@@ -2219,8 +2247,8 @@ def main(argv=None):
     p.add_argument("name")
     p.add_argument("--scope", default="user", choices=["user", "project"])
     p.set_defaults(fn=cmd_unpark)
-    p = common(sp.add_parser("parked", help="the parking lot: list | index | doctor | suggest | alias NAME PATH | find TASK"))
-    p.add_argument("action", nargs="?", default="list", choices=["list", "index", "doctor", "suggest", "alias", "find"])
+    p = common(sp.add_parser("parked", help="the parking lot: list | index | doctor | suggest | alias NAME PATH | forget NAME | find TASK"))
+    p.add_argument("action", nargs="?", default="list", choices=["list", "index", "doctor", "suggest", "alias", "forget", "find"])
     p.add_argument("args", nargs="*", help="alias: NAME PATH, a link unpark should recreate; find: task words")
     p.add_argument("--top", type=int, default=3, help="find: lines to print")
     p.add_argument("--scope", default="user", choices=["user", "project"])
