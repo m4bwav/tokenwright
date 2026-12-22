@@ -6,6 +6,7 @@ Rarely used skills leave every folder a host scans, so their descriptions cost n
 
 - User lot: `~/.agents/parked-skills/<name>/`; project lot: `<project>/.agents/parked-skills/<name>/` (`--scope project`). No host scans these folders; never put a lot under a `skills/` folder, `.claude/` or `.cursor/`.
 - `parked.json` in the lot records each skill's origin, mode, group, index line and the skill features a plain read loses.
+- A `parked.json` or `~/.claude/settings.json` that is not valid JSON is left as it is and the command refused (exit 1): repair the file first.
 - `PARKED.md` in the lot is the full index. The marked block `<!-- skill-tidy:parked:start -->` ... `end` is written into `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` (user scope, when Codex is set up) or the project's `AGENTS.md`, plus `CLAUDE.md` when it does not import AGENTS.md (project scope). Up to 40 lines the block is the whole index; past that it lists groups and points at `PARKED.md`.
 
 ## Modes
