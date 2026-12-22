@@ -13,13 +13,31 @@
   "source": null,
   "topic": "Agent Skills description quality and selection conflicts, skill catalog listing budgets and token cost per host (Claude Code, Codex, Copilot, Cursor), and startup-context trimming",
   "tier": "fast",
-  "interval_days": 5.19,
-  "last_checked": "2026-12-18",
-  "next_due": "2026-12-23",
+  "interval_days": 3.46,
+  "last_checked": "2026-12-22",
+  "next_due": "2026-12-25",
   "verify_at_use": false,
   "volatile_claims": [
-    "Parking-lot design (inline index in always-read instruction files, groups of 8 or fewer) rests on one vendor eval (Vercel 2026-01-27) and routing research; no study tests an index line format",
-    "Body-offload heuristics (supplementary vs core sections, 250/1,000-token thresholds) are inference from Anthropic's authoring guide and SkillReducer"
+    {
+      "claim": "Parking-lot design (inline index in always-read instruction files, groups of 8 or fewer) rests on one vendor eval (Vercel 2026-01-27) and routing research; no study tests an index line format",
+      "checked": "2026-12-22",
+      "recheck_days": 60
+    },
+    {
+      "claim": "Body-offload heuristics (supplementary vs core sections, 250/1,000-token thresholds) are inference from Anthropic's authoring guide and SkillReducer",
+      "checked": "2026-12-22",
+      "recheck_days": 60
+    },
+    {
+      "claim": "Claude Code records the skill list it sent as a `skill_listing` attachment (content, names, contentWithoutServedSkills); the transcript format is internal and may change",
+      "checked": "2026-12-22",
+      "recheck_days": 30
+    },
+    {
+      "claim": "Copilot CLI drops a description over 1,024 characters; Copilot CLI, OpenClaw, OpenCode and pi parse front matter strictly",
+      "checked": "2026-12-22",
+      "recheck_days": 60
+    }
   ],
   "contradiction": null,
   "events": [],
@@ -77,12 +95,18 @@
       "m": 0.15,
       "interval_after": 5.19,
       "note": "quiet 2026-12-18: CC to 2.1.349 no budget change, routing-model papers, more linters; cost: searches 4 · fetches 2 · tool calls 12"
+    },
+    {
+      "date": "2026-12-22",
+      "m": 0.4,
+      "interval_after": 3.46,
+      "note": "refresh 2026-12-22: the skill list as sent (bundled and MCP server skills), what other agents drop (NVIDIA SkillEvaluator), acumen and option texts; host pages unchanged; cost: searches 9, fetches 14"
     }
   ],
   "counts": {
     "learnings": 0,
     "changes": 4,
-    "research": 11,
+    "research": 12,
     "tests": 6
   },
   "consolidate_every": 25,

@@ -1,17 +1,22 @@
 # Handoff: tokenwright
 
-Updated 2026-11-17 (after grind session 24). Status: in progress (improvement grind). Continue with [plans/2026-11-15-tokenwright-improve-continue-prompt.md](plans/2026-11-15-tokenwright-improve-continue-prompt.md). It replaces the 2026-10-30 build prompt, whose list was finished at session 30.
+Updated 2026-12-22 (evergreen refresh). Status: in progress (improvement grind). Continue with [plans/2026-11-15-tokenwright-improve-continue-prompt.md](plans/2026-11-15-tokenwright-improve-continue-prompt.md). It replaces the 2026-10-30 build prompt, whose list was finished at session 30.
 
 ## State
 
-- Public: https://github.com/m4bwav/tokenwright. v0.4.0 released 2026-11-17: tokenwright-script cut (owner's answer), its procedure is hub references/scripting.md.
-- Three skills. v0.4.14 (2026-12-11): `tw.py score` round-trip line, habits "One compound call, not N" and "Compute, don't think" (C-20261211-1). Older: 0.4.5 cache hit line; the wiki still describes 0.4.0.
-- Budget GREEN. habits.md is the largest reference at 2,498 tokens, right at the line.
-- Evergreen: hub refreshed 2026-11-15, due 2026-11-24. Catalog unit due 2026-11-21.
-- Evals: hub 10 of 10, catalog 5 of 5, script and skills value cases run as A/B 2026-11-17 (T-20261117-3); outcome-catalog unblocked (with 1.00, without 0.80, T-20261115-1).
-- Wiki at 0.4.0 (session 24).
+- Public: https://github.com/m4bwav/tokenwright. Version 0.4.40 (2026-12-22): `tw.py results`, today's prices and image rule, `budget` with the list that was really sent, lint rule ST027, both evergreen units refreshed.
+- Three skills: the hub, tokenwright-skills (reviews one skill), tokenwright-catalog (`tidy.py`). tokenwright-script was folded into references/scripting.md at 0.4.0.
+- Size budget green, with little room: habits.md 2,484 of 2,500 tokens, the catalog's SKILL.md 1,800 of 1,800, readable markdown 249 of 250 KB. Before adding records, move the oldest ones to `ai-docs/` (the hub's changelog up to 0.3.15 is in [changelog-before-0.4.md](changelog-before-0.4.md)).
+- Evergreen: hub due 2026-12-27, catalog unit due as in its `evergreen.json`.
+- Evals: last paid run 2026-11-17. Owed: a case for `tw.py results`, and one run of trigger-4 since the description names the weekly routine.
+- The wiki describes 0.4.0; `results`, `conflicts --together`, `parked forget` and ST027 are missing there.
 - Hook meter live since 2026-11-01 (`TOKENWRIGHT_HOOKS=warn`), step kept at 25k after two looks.
 - everscout beat `token-saving` feeds refreshes. Harvest targets are in `skills/tokenwright/harvest.json`.
+
+### Open questions from the refresh
+
+- A lower `bashOutputMaxChars`: up to 46% of shell text would stay out on Opus 5.6 at medium effort (R-20261222-1). Whether it saves money or costs quality needs a week each way or a paired run.
+- Outside Claude Code `${CLAUDE_SKILL_DIR}` stays as text (six agents). The bodies say what to use instead; a path relative to the skill's folder would work everywhere but failed in Claude Code when the working folder differed (T-20261116-13).
 
 ## Local offload
 

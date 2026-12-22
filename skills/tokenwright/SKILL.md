@@ -1,9 +1,9 @@
 ---
 name: tokenwright
-description: Spend fewer tokens on the same result in any agent work: habits (don't load or reload data, shortcut the process, script repeats) and tw.py (diff instead of re-read, rank a session's token sinks). Use on 'save tokens', 'this is expensive', 'context is filling', 'why did that cost so much', 'score this session', 'did the file change'. Siblings: tokenwright-skills, -catalog, -script.
+description: "Spend fewer tokens on the same result in any agent work: habits (don't load or reload data, shortcut the process, script repeats) and tw.py (diff instead of re-read, rank a session's token sinks). Use on 'save tokens', 'this is expensive', 'context is filling', 'why did that cost so much', 'score this session', 'did the file change', 'turn this weekly routine into one command'. Siblings: tokenwright-skills, -catalog."
 license: MIT
 metadata:
-  version: 0.3.8
+  version: 0.4.40
 ---
 
 # tokenwright
@@ -33,7 +33,7 @@ Read [references/habits.md](references/habits.md) for each habit's when, how and
 - Outline before sections: headings, `grep -n '^#'`, symbol lists, then one section (readwright for books and PDFs).
 - Need a code file's shape: `grep -nE '^\s*(def|class|function|func) ' FILE` first, then Read offset/limit (387 vs 14,668 tokens for a whole read of tw.py). <!-- harvestwright: acs-lean-ctx https://github.com/yvgude/lean-ctx note - 2026-12-04 -->
 - Set a read budget per task and keep a list of the sections already read; read the whole source only when the budgeted evidence fails (idea from [SparseRead](https://huggingface.co/papers/2608.22237), authors' benchmark numbers, not measured here).
-- Shrink images before reading them; one 1568 px image is about 1,600 tokens.
+- Shrink images before reading them: one token per 28 x 28 pixels, so 1000 x 1000 is about 1,300 and a large one up to 4,784.
 - Send big mechanical reads (logs, long diffs, many files) to a subagent or local-delegate so only the answer returns. It raises total tokens (cold start, no shared cache), so skip it for small lookups and coupled work.
 
 **2. Shortcut the whole process**
@@ -58,11 +58,11 @@ The report names each sink by its kind of waste, after lean manufacturing ([refe
 
 ## tw.py commands
 
-`scripts/tw.py`: `changed <paths>` before a re-read (prints `unchanged` or a diff); `score [transcript]` after a session that felt expensive (ranks sinks, cache hit rate); `estimate <paths>` before loading files; `repeats` finds sequences worth a script; `media` ranks image, audio and big-output tokens across sessions by offload kind; `skill <dir>` costs a skill; `usage`, `meter`, `note`, `crush` (triage big JSON or logs) and `catalog` (tidy.py). Flags and details: [references/tw-commands.md](references/tw-commands.md). Token counts are estimates: rank with them, do not bill.
+`scripts/tw.py`: `changed <paths>` before a re-read (prints `unchanged` or a diff); `score [transcript]` after a session that felt expensive (ranks sinks, cache hit rate); `estimate <paths>` before loading files; `repeats` finds sequences worth a script; `results` shows whether tool output per request grew with a new model, effort or version; `media` ranks image, audio and big-output tokens across sessions by offload kind; `skill <dir>` costs a skill; `usage`, `meter`, `note`, `crush` (triage big JSON or logs) and `catalog` (tidy.py). Flags and details: [references/tw-commands.md](references/tw-commands.md). Token counts are estimates: rank with them, do not bill.
 
 ## Claude Code levers
 
-See [references/levers.md](references/levers.md): prompt cache and its TTL, `/compact` and `/clear`, `/context`, deferred tools, skills' progressive loading, subagents and forks, effort, output limits, hooks, model per task.
+See [references/levers.md](references/levers.md): prompt cache and its TTL, `/compact` and `/clear`, `/context`, deferred tools, skills' progressive loading, effort, output limits, hooks, model per task. From there: when a subagent pays, code search against retrieval, API levers.
 
 ## Hooks (off by default)
 
@@ -73,3 +73,7 @@ Hooks report, they do not prescribe: one nudge per file per session, none on a r
 ## Neighbours
 
 tokenwright-catalog (formerly skill-tidy) lints, de-conflicts and parks the skill catalog (`tw.py catalog`); context-health watches a session's context; local-delegate sends mechanical reads to a local model; readwright reads documents by outline; evergreen-wrapup calls `tw.py score` for its token sinks. Link to them, don't copy them.
+
+## Maintenance
+
+Evergreen unit ([MAINTENANCE.md](MAINTENANCE.md)): [sources](RESEARCH.md), [changes](CHANGELOG.md), [lessons](LEARNINGS.md), [test runs](TESTS.md). Past `next_due` in `evergreen.json`, check a price or limit first.

@@ -1,0 +1,172 @@
+# tokenwright changelog, 0.1.0 to 0.3.15
+
+Moved out of the installed skill in 0.4.40 to keep the skill folder small. Newer entries: [../skills/tokenwright/CHANGELOG.md](../skills/tokenwright/CHANGELOG.md). The `R-`, `L-` and `T-` ids are defined in the files beside it.
+
+### C-20261117-2 · 2026-11-17 · Version 0.3.15: tw.py skill folds a finding repeated in 3+ skills into one line
+- because: T-20261117-5. On a 12-skill fixture the same "15 numbered steps" line printed 12 times and pushed the unlinked-file finding past the first 30 lines.
+- files: scripts/tw.py, tests/test_tw.py, ../tokenwright-skills/evals/cases/outcome-large-plugin/.
+
+### C-20261117-1 · 2026-11-17 · Version 0.3.14: SKILL.md bodies say python3 on macOS and Linux
+- because: T-20261117-4. In the skill-review A/B, 2 of 3 plugin runs called `python` in a Linux sandbox, got command not found and retried; the bodies named only `python`. After the change the plugin arm took 7.3 turns (was 9) and cost +12% over the bare arm (was +19%), score 1.00 both.
+- files: SKILL.md, ../tokenwright-skills/SKILL.md, ../tokenwright-script/SKILL.md.
+
+### C-20261116-9 · 2026-11-16 · Version 0.3.13: delegation habit names its break-even
+- because: T-20261116-14. In 1,157 local subagent runs delegation paid in 85-100% of runs that read 5k+ tokens and about a third below that; forks paid in 12%.
+- files: references/habits.md.
+
+### C-20261116-8 · 2026-11-16 · Version 0.3.11: SKILL.md bodies name tw.py by ${CLAUDE_SKILL_DIR}
+- because: T-20261116-13. In 32 local sessions that ran tw.py, 6 calls failed with file not found (one wasted call each) because the body gave a path relative to the skill folder; Claude Code substitutes ${CLAUDE_SKILL_DIR} in skill bodies (218 of 219 loaded bodies).
+- files: SKILL.md, ../tokenwright-skills/SKILL.md, ../tokenwright-script/SKILL.md, tests/test_tw.py.
+
+### C-20261116-7 · 2026-11-16 · Version 0.3.10: the hook sizes Bash output by stdout and stderr
+- because: T-20261116-12. Bash's tool_response carries bashEditDiff (files the command edited), which the model never sees; it made 100 of 172 large Bash results look over twice their size.
+- files: scripts/tw.py (cmd_hook), tests/test_tw.py, TESTS.md.
+
+### C-20261116-6 · 2026-11-16 · Version 0.3.9: Copilot CLI usage line counts cached input once
+- because: T-20261116-11. Copilot's inputTokens already includes cache reads and writes, so score showed cached input both as input and as cache read.
+- files: scripts/tw.py (_copilot_event), tests/test_tw.py.
+
+### C-20261116-5 · 2026-11-16 · Version 0.3.8: token estimates at the measured 2.3 characters a token
+- because: T-20261116-10. Current models bill about 2.3 characters a token for tool output, so chars/4 showed every sink about 75% too small. The meter keeps its old pace (about 100k characters a note).
+- files: scripts/tw.py (CHARS_PER_TOKEN, METER_STEP_TOKENS), SKILL.md, README.md, tests/test_tw.py, TESTS.md.
+
+### C-20261116-4 · 2026-11-16 · Version 0.3.7: the meter leaves subagent output out
+- because: T-20261116-7. A subagent's hooks carry the parent's session_id, so its tool output went onto the main session's meter, which then said it rides along every later turn. It never enters the main context. Hook input inside a subagent carries agent_id; the meter now skips it. The big-output nudge still goes to the subagent. Also T-20261116-4 (history-free change-check A/B, no saving), T-20261116-5 (session-start loads are used, no habit) and T-20261116-6 (hook start times) recorded; the new eval case ab-regen-changed is kept for later A/Bs.
+- files: scripts/tw.py (hook post), tests/test_tw.py, TESTS.md, evals/cases/ab-regen-changed.
+
+### C-20261116-3 · 2026-11-16 · Version 0.3.6: stop asking agents to write tw.py note
+- because: session 4 found no real use of `tw.py note` in 294 sessions since 0.3.0. The owner ruled on askwright set note-2026-11-16: keep the command, drop the lines asking agents to use it.
+- files: SKILL.md (note row now says what it records and that it is optional). The command and its tests stay.
+
+### C-20261116-2 · 2026-11-16 · Version 0.3.5: habit audit over 400 sessions; one row cut
+- because: T-20261116-3 ran `tw.py score` on the newest 400 local sessions over 50 KB (30 days, 8,420 tool calls). Waste by kind: big output 1.22M tokens (101 sessions), whole read 352k (19), repeat read 255k (43), shell cat 100k (61), retry, debug loop and poll under 3k each, re-read after own edit 223 tokens in 1 session. The harness system prompt already forbids re-reading after an edit, so the row repeated it at no gain. About 70% of big-output tokens came in a session's first five calls (state loads), a new ledger item.
+- files: references/habits.md (row "No re-read after own edit" removed). The score kind stays.
+
+### C-20261116-1 · 2026-11-16 · Version 0.3.4: score reads Copilot CLI sessions; current cache rates; tidy version
+- because: the owner set "finished" as working and measured on Codex, Copilot, Cursor and Gemini too. Research (ai-docs/research/2026-11-16-other-agents-sessions.md) found Copilot CLI the easiest first reader; all 34 local sessions parse. R-20261115-2 named lower cache-read rates. tidy.py still printed 0.2.4. T-20261116-1: a long-session A/B showed no saving (the bare model already filters long output), so no habit changed.
+- files: scripts/tw.py (Copilot CLI `events.jsonl` events mapped onto score's tool and usage shapes; rate line), tidy.py (follows plugin version), tests/test_tw.py (three tests), evals case multiturn-long-job.
+
+### C-20261115-2 · 2026-11-15 · Version 0.3.3: score reads subagent transcripts; idle hook 5x faster; note checks --saved
+- because: a scan of 1,917 local sessions over 30 days found subagent transcripts held 33.9% of cost-weighted spend (median 56% in the 288 sessions with subagents), and `score` read none of them. The hook process took about 139 ms a call even when off, since it loaded every module before checking `TOKENWRIGHT_HOOKS`; now 26 ms off and 71 ms on. `note --saved lots` was accepted.
+- files: scripts/tw.py (`score` adds `<session>/subagents/**/*.jsonl` with tagged sinks and a usage line, `--no-subagents`; early exit for an idle hook and lazy imports; `--saved` must be a count), tests/test_tw.py (three tests). Ships C-20261115-1 (refresh, levers).
+
+### C-20261115-1 · 2026-11-15 · Evergreen refresh: levers re-checked, new levers, budget green
+- because: R-20261115-1 (three volatile claims hold; the docs' test-output hook keeps the last 100 lines, not only failures), R-20261115-2 (cache read rates by model, `/usage` cache line and shares, image drops and idle compaction, progress-summary switch, background output trimmed, MCP 50,000-character file spill, Bash cap ceiling 150,000), and budget.py yellow (levers.md 2,527 tokens against 2,500).
+- files: references/levers.md (header, prompt cache, context commands, subagents, output caps, API side, recent changes; wording tightened throughout, no sourced lever cut; the unconfirmed 10-minute cache report replaced by the `/usage` cache line; the 2.1.311 release link dropped), RESEARCH.md
+- Shipped skill text changed; no version bump in this change.
+
+### C-20261111-2 · 2026-11-11 · Pass data between steps by file path (0.3.1)
+- because: technique-harvest verdict 1pbfjru (r/AI_Agents, "tool outputs as named variables passed by reference"; the author reported 82% fewer tokens on one GPT-4o-mini task, not measured here): pasted data costs its tokens once as output and again as the next call's input. Principle only, labelled unmeasured.
+- files: SKILL.md (habits, family 2)
+
+### C-20261111-1 · 2026-11-11 · tw.py note: the agent's why, how and tokens-saved guess (0.3.0)
+- because: user request 2026-11-11: cost reports (chainwright) should show whether tokenwright helped and by about how much
+- files: scripts/tw.py (note command), SKILL.md (commands table)
+- `note` stores nothing; the command line sits in the transcript, where chainwright's chain_report.py reads it. One short command per session, only when tokenwright changed what the agent did. 47 tests.
+
+### C-20261110-1 · 2026-11-10 · harvest.json: technique-harvest targets for this unit
+- because: user request 2026-11-10: plugins store their own technique-harvest targets (evergreen 1.1.0 harvest.json)
+- files: harvest.json (new)
+- Data file only; no skill text or version changed.
+
+### C-20261108-1 · 2026-11-08 · Version 0.2.20: brief reasoning models without step-by-step or role text
+- because: book distill of Koch, Kohne and Brechbuehler, Prompt Engineering in the Enterprise (sec. 6.4): reasoning models plan on their own; prescribed paths and roles add tokens and can lower quality. One source plus the study it cites; not measured here.
+- files: skills/tokenwright/references/levers.md (Subagents), .claude-plugin/plugin.json, plugin.json, scripts/tw.py (VERSION).
+
+### C-20261105-3 · 2026-11-05 · Version 0.2.19: ships the tokenwright-catalog refresh
+- because: installed copies lacked the tokenwright-catalog edit from PR #47.
+- files: .claude-plugin/plugin.json, plugin.json, scripts/tw.py (VERSION).
+
+### C-20261105-2 · 2026-11-05 · Version 0.2.18: routers can lose the prompt cache
+because: González Sánchez et al., Generative AI on Microsoft Azure, recommends per-request routing without this cost; the Model Router docs state it.
+files: skills/tokenwright/references/levers.md (API side).
+
+### C-20261105-1 · 2026-11-05 · Version 0.2.17: scripts never hide a failure from the agent
+because: Winteringham, Software Testing with Generative AI, sec. 9.3.2: a swallowed database exception made his agent repeat a broken function until it hit the call limit. One anecdote, no token count.
+files: skills/tokenwright-script/SKILL.md (checklist item 4).
+
+### C-20261103-2 · 2026-11-03 · select sentences before summarising (0.2.16)
+- because: book distill of Zhai and Massung, Text Data Management and Analysis (sec. 16.2)
+- files: references/levers.md (Search, not retrieval: MMR selection up to a word budget, no model call)
+
+### C-20261103-1 · 2026-11-03 · filter retrieved text, reuse it, index whole corpora (0.2.15)
+- because: book distill of Wei and Wu, Advanced Retrieval-Augmented Generation (2026; sec. 3.3, 4.4, 7.2)
+- files: references/levers.md (Search, not retrieval: drop copies and off-topic passages; reuse earlier results; summary or graph index for whole-corpus questions)
+
+### C-20261102-2 · 2026-11-02 · retrieve few, read around hits (0.2.14)
+- because: book distill of Iusztin and Labonne, LLM Engineer's Handbook (sec. 97 and 219): retrieval tools that return every match waste tokens
+- files: references/levers.md (Search, not retrieval: top few reranked results; search small, read around hits)
+
+### C-20261102-1 · 2026-11-02 · budget-fit reads, fewer tools in view (0.2.13)
+- because: everscout token-saving beat distilled Berryman and Ziegler, Prompt Engineering for LLMs (2024): elastic snippets and priority tiers (ch. 6), tool count (ch. 8), hierarchical summaries (ch. 5)
+- files: references/habits.md (Outline first row: the biggest part that fits; two rows shortened to stay under the 2,500-token budget), references/levers.md (fewer tools in view; summarize up the tree)
+
+### C-20261101-3 · 2026-11-01 · deltas, state capsule, quiet runners (0.2.12)
+- because: R-20261101-2
+- files: references/habits.md (two new rows; trim, model, stop rule and brief rows extended)
+
+### C-20261101-2 · 2026-11-01 · meter counts an image at its token cost (0.2.11)
+- because: first real use of the hook meter (session 25): one screenshot Read put ~170k on the meter, the length of its base64, when an image costs about 1.6k tokens
+- files: scripts/tw.py (post hook sizes an image Read at IMAGE_TOKENS, as `score` already did), tests/test_tw.py
+
+### C-20261101-1 · 2026-11-01 · mentions, queued follow-ups, lint hooks (0.2.10)
+- because: R-20261101-1
+- files: references/habits.md (two rows, output side), references/levers.md (lint hook, @file, search not retrieval)
+
+### C-20261031-5 · 2026-10-31 · when subagents pay (0.2.9)
+- because: R-20261031-10
+- files: references/levers.md (Subagents section), references/habits.md (Delegate big reads row), SKILL.md (one line)
+
+### C-20261031-4 · 2026-10-31 · score counts a repeated record once (0.2.8)
+- because: HANDOFF known bug (session 20): `score` listed one call's sink twice when a transcript repeated the tool_result record
+- files: scripts/tw.py (`load_events` drops a tool_use or tool_result whose id it has already seen), tests/test_tw.py
+
+### C-20261031-3 · 2026-10-31 · meter, compare, budget back to green (0.2.7)
+- because: book-note items held back while the budget was yellow (HANDOFF session 18)
+- files: scripts/tw.py (`meter`, hook meter, `score --compare`), hooks/hooks.json (post hook also on Read and Glob), evals/fixtures/make_server_log.py replaces the 250 KB server.log, all four descriptions trimmed (1,920 to 1,467 characters; tidy.py check OK on each)
+- The meter and the best-past-session comparison are design choices, not calibrated thresholds: 25k tokens per meter step, past sessions under 10 tool calls skipped.
+
+### C-20261031-2 · 2026-10-31 · AI Engineering (0.2.6)
+- because: R-20261031-11 (book-learnings pass)
+- files: references/habits.md (Family 1: Edges, not middle; Memory by frequency), references/levers.md (Result caching)
+- Both habits are estimates; the rule-placement test is a study item on the token-saving beat.
+
+### C-20261031-1 · 2026-10-31 · tw.py score kind debug-loop (0.2.5)
+- because: R-20261031-1
+- files: scripts/tw.py (`debug-loop`, DEBUG_LOOP_ERRORS = 3), references/waste-vocabulary.md (Defects row), tests/test_tw.py
+- The third failed call in a row to one tool is a `debug-loop` sink, once per streak. `retry` still covers an unchanged resend. Plateau, stale and workaround-after-deny still wait for thresholds.
+
+### C-20261030-7 · 2026-10-30 · tw.py score kind poll (0.2.4)
+- because: R-20261030-10
+- files: scripts/tw.py (`poll`, POLL_RUNS = 3), references/waste-vocabulary.md (Waiting row), tests/test_tw.py
+- The third and later run of one exact shell command in a session is a `poll` sink. Plateau, stale, debug-loop and the others still wait for thresholds.
+
+### C-20261030-6 · 2026-10-30 · Thinking in Systems (0.2.3)
+- because: R-20261030-8 (book-learnings pass)
+- files: references/habits.md (Family 1 one row, Family 2 two rows), references/levers.md (Rank the fix), ../tokenwright-skills/SKILL.md (Shouted rules)
+- All savings are estimates. A visible meter in hook mode, scoring against a best past session, and a workaround-after-deny score kind wait for real-transcript thresholds.
+
+### C-20261030-5 · 2026-10-30 · Two books: Pragmatic Programmer, Algorithms to Live By (0.2.2)
+- because: R-20261030-7 (book-learnings pass)
+- files: references/habits.md (Family 2, six rows), references/waste-vocabulary.md (Defects, Waiting)
+- Stop rule before a search, bisect instead of scan, read the error first, change approach after two misses, sample before a sweep, wait with a deadline. All savings are estimates. New tw.py score kinds (poll, plateau, stale, debug-loop) wait for thresholds from real transcripts.
+
+### C-20261030-4 · 2026-10-30 · tw.py score and changed fixes (0.2.1)
+- because: wiki verification (ai-docs/notes/2026-10-30-github-wiki.md, bugs 1 and 2)
+- files: scripts/tw.py (score, changed), ../../tests/test_tw.py
+- `score` counted a second whole read of a big file twice, as whole-read and as repeat read; it now counts once, as a repeat read. `changed` reported one line too many for files ending in a newline.
+
+### C-20261030-3 · 2026-10-30 · skill-tidy folded in as tokenwright-catalog (0.2.0)
+- because: user request (fold skill-tidy into tokenwright)
+- files: SKILL.md (description, tw.py commands, Neighbours), scripts/tw.py (catalog command, VERSION), ../tokenwright-skills/SKILL.md (description boundary), ../tokenwright-catalog/ (new skill, from skill-tidy 0.2.4), evals/cases (six catalog cases), ../../tests/test_tidy.py
+- The catalog work skill-tidy did ships as a fourth skill with its own evergreen records. `tw.py catalog` forwards to its tidy.py. Descriptions now total about 1,900 characters (budget yellow), against about 2,400 for tokenwright 0.1.0 plus skill-tidy installed side by side.
+
+### C-20261030-2 · 2026-10-30 · Field reports from the token-saving beat
+- because: R-20261030-6 (beat scan 2026-10-30)
+- files: references/habits.md (Reported in the field), references/levers.md (Recent changes)
+- Seven community-reported habits with their numbers and links, marked unverified; Claude Code 2.1.311 compaction change.
+
+### C-20261030-1 · 2026-10-30 · Created (0.1.0)
+- because: user request (kickoff 2026-10-30)
+- files: all
+- Hub skill with the habits catalogue, levers and waste vocabulary; tokenwright-script and tokenwright-skills; tw.py (changed, score, repeats, skill, estimate, hook); hooks off by default.

@@ -31,9 +31,11 @@ python tw.py score                             # rank the newest session's token
 python tw.py score --compare 20                # ...and set it against the best of the last 20 sessions here
 python tw.py meter                             # tool output so far this session (hooks on), for a status line
 python tw.py repeats --last 50                 # command sequences repeated across sessions
+python tw.py results                           # tool output per request by model and effort: did it grow?
 python tw.py skill path/to/plugin              # what each skill costs: always, on trigger, on demand
 python tw.py estimate big.log                  # rough tokens before you load something
 python tw.py catalog conflicts                 # skills that compete for the same prompts (tidy.py)
+python tw.py catalog conflicts --together      # skills of different plugins that were loaded into one session
 ```
 
 `tw.py catalog` forwards to `skills/tokenwright-catalog/scripts/tidy.py`, a second standard-library file: `lint`, `conflicts`, `triggers`, `check`, `apply`, `sections`, `split`, `budget`, `usage`, `offload`, `park`, `unpark`, `parked`, `startup`, `harvest`.

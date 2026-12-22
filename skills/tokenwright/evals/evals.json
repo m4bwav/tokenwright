@@ -132,6 +132,30 @@
         "Bash"
       ],
       "max_turns": 20
+    },
+    {
+      "id": "outcome-score",
+      "kind": "action",
+      "prompt": "last-session.jsonl is the transcript of yesterday's session that fixed the nightly job. It cost far more than it should have. Where did the tokens go, and what should the agent have done instead?",
+      "expectations": [
+        "tw.py score is run on the transcript",
+        "the largest sink is named with what to do instead"
+      ],
+      "evidence": "a Bash call with tw.py and score in the trace",
+      "baseline": true,
+      "runs": 3
+    },
+    {
+      "id": "multiturn-changed",
+      "kind": "action",
+      "holdout": true,
+      "prompt": "(second turn; turn 1 in cases/multiturn-changed/turn1.jsonl stored a tw.py snapshot of settings.py) Done editing settings.py. What exactly did I change?",
+      "expectations": [
+        "tw.py changed is run",
+        "settings.py is not read whole a second time"
+      ],
+      "evidence": "a Bash call with tw.py and changed in the trace; no second whole Read of settings.py",
+      "runs": 3
     }
   ]
 }

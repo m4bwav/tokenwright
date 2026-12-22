@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "skills", "tokenwright-catalog", "scripts")
@@ -50,7 +51,7 @@ class Base(unittest.TestCase):
         os.environ.pop("CLAUDE_CONFIG_DIR", None)
         self.user = os.path.join(self.home, ".claude", "skills")
         self.proj = os.path.join(self.tmp, "proj")
-        os.makedirs(self.proj)
+        os.makedirs(os.path.join(self.proj, ".git"))  # a repository root: the search for project skills stops here
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -97,6 +98,298 @@ class TestScan(Base):
         self.assertEqual(sorted(s["id"] for s in tidy.scan("cursor", self.proj)), ["feed-scan", "local-one", "painter"])
 
 
+def synced(home, account="acct"):
+    """The folders Claude Code keeps for a claude.ai account: plugins (a manifest names the current folder) and skills."""
+    base = os.path.join(home, ".claude", "plugins", "synced", account)
+    rows = [{"name": "planner", "generation": 2}, {"name": "3cac-b8", "generation": None}, {"name": "off-one"},
+            {"name": "plug", "generation": 3}, {"name": "gone", "generation": 9}, {"name": "asleep"}, "odd row"]
+    skill(os.path.join(base, "gone", "skills"), "gone", FEED + " Its current folder is missing.")
+    write(os.path.join(base, "manifest.json"), json.dumps({"plugins": rows, "staleDirs": ["planner~g3"]}))
+    skill(os.path.join(base, "planner~g2", "skills"), "planner", PAINT + " Plans, current.")
+    skill(os.path.join(base, "planner", "skills"), "planner", PAINT + " Plans, old.")
+    skill(os.path.join(base, "planner~g3", "skills"), "planner", PAINT + " Plans, stale.")
+    skill(os.path.join(base, "3cac-b8", "skills"), "notes", FEED + " Notes.")
+    write(os.path.join(base, "3cac-b8", ".claude-plugin", "plugin.json"), json.dumps({"name": "notes"}))
+    skill(os.path.join(base, "off-one", "skills"), "off-one", FEED + " Off.")
+    skill(os.path.join(base, "plug~g3", "skills"), "plug-skill", PAINT + " Synced copy.")
+    skill(os.path.join(base, "asleep", "skills"), "asleep", FEED + " Off until turned on.")
+    write(os.path.join(base, "asleep", ".claude-plugin", "plugin.json"), json.dumps({"name": "asleep", "defaultEnabled": False}))
+    acct = os.path.join(home, ".claude", "skills", "synced", account)
+    skill(acct, "planner", PAINT + " Plans, as a skill.")
+    skill(acct, "pdf", FEED + " Reads PDF files.")
+    skill(acct, "hidden", FEED + " Hidden.")
+    write(os.path.join(home, ".claude", "settings.json"), json.dumps(
+        {"enabledPlugins": {"off-one@synced": False, "plug@mk": True}, "skillOverrides": {"anthropic-skills:hidden": "off"}}))
+
+
+def installed(home, plugin, *skills, version="1.0", enabled=True):
+    """A plugin in the versioned cache with these skills, on or off; returns its skills folder."""
+    root = os.path.join(home, ".claude", "plugins", "cache", "mk", plugin, version)
+    for n in skills:
+        skill(os.path.join(root, "skills"), n, PAINT + " Installed %s." % n)
+    write(os.path.join(home, ".claude", "plugins", "installed_plugins.json"),
+          json.dumps({"version": 2, "plugins": {plugin + "@mk": [{"scope": "user", "installPath": root}]}}))
+    p = os.path.join(home, ".claude", "settings.json")
+    cur = tidy.read_json(p, {}) or {}
+    cur.setdefault("enabledPlugins", {})[plugin + "@mk"] = enabled
+    write(p, json.dumps(cur))
+    return os.path.join(root, "skills")
+
+
+class TestSynced(Base):
+    """Skills and plugins synced from a claude.ai account are listed to the model too, so they cost and clash like the rest."""
+
+    def setUp(self):
+        super().setUp()
+        synced(self.home)
+
+    def test_scan_lists_the_current_folder_of_each_synced_plugin_and_skill(self):
+        by = {s["id"]: s for s in tidy.scan("claude", self.proj)}
+        self.assertEqual(sorted(i for i, s in by.items() if s["listed"]), ["anthropic-skills:pdf", "notes:notes", "planner:planner", "plug:plug-skill"])
+        self.assertIn("current", by["planner:planner"]["desc"])  # not the old or the stale folder, and not the skill form as well
+        self.assertFalse(by["anthropic-skills:hidden"]["listed"])
+        self.assertEqual(tidy.scan("codex", self.proj), [])
+
+    def test_a_first_generation_may_have_the_plain_folder(self):
+        p = os.path.join(self.home, ".claude", "plugins", "synced", "acct", "manifest.json")
+        for gen, want in ((1, "Plans, old."), (2, "Plans, current.")):
+            write(p, json.dumps({"plugins": [{"name": "planner", "generation": gen}]}))
+            self.assertEqual([s["desc"].endswith(want) for s in tidy.scan("claude", self.proj) if s["id"] == "planner:planner"], [True])
+
+    def test_another_accounts_folder_is_left_out_when_the_signed_in_one_is_known(self):
+        base = os.path.join(self.home, ".claude", "skills", "synced")
+        skill(os.path.join(base, "org2_me"), "other", FEED + " Another organization.")
+        ids = lambda: [s["id"] for s in tidy.scan("claude", self.proj)]
+        write(os.path.join(self.home, ".claude.json"), json.dumps({"oauthAccount": {"organizationUuid": "org1", "accountUuid": "me"}}))
+        self.assertIn("anthropic-skills:other", ids())  # no folder has the name of this account: take what is there
+        os.rename(os.path.join(base, "acct"), os.path.join(base, "org1_me"))
+        self.assertNotIn("anthropic-skills:other", ids())
+        self.assertIn("anthropic-skills:pdf", ids())
+        self.assertIn("planner:planner", ids())
+        for odd in ("[]", '{"oauthAccount": null}', '{"oauthAccount": "me"}'):
+            write(os.path.join(self.home, ".claude.json"), odd)
+            self.assertIn("anthropic-skills:other", ids())
+
+    def test_a_plugin_that_starts_off_is_listed_once_a_setting_turns_it_on(self):
+        p = os.path.join(self.home, ".claude", "settings.json")
+        cur = tidy.read_json(p, {})
+        cur["enabledPlugins"]["asleep@synced"] = True
+        write(p, json.dumps(cur))
+        self.assertIn("asleep:asleep", [s["id"] for s in tidy.scan("claude", self.proj) if s["listed"]])
+
+    def test_an_enabled_installed_plugin_wins_over_its_synced_copy(self):
+        installed(self.home, "plug", "plug-skill")
+        self.assertEqual([s["desc"] for s in tidy.scan("claude", self.proj) if s["id"] == "plug:plug-skill"], [PAINT + " Installed plug-skill."])
+
+    def test_a_synced_copy_is_never_edited_moved_or_suggested_for_parking(self):
+        before = tidy.scan("claude", self.proj)
+        for argv in (("apply", "planner", "--desc", PAINT + " New words.", "--force"),
+                     ("split", "planner", "--section", "body", "--when", "a long enough condition"),
+                     ("park", "planner"), ("park", "pdf"), ("park", "pdf", "--soft")):
+            with self.subTest(argv):
+                rc, text = run(*argv, "--project", self.proj)
+                self.assertNotEqual(rc, 0)
+                self.assertIn("claude.ai", text)
+        self.assertEqual(tidy.scan("claude", self.proj), before)
+        rc, text = run("parked", "suggest", "--project", self.proj)
+        self.assertNotIn("pdf", text)
+        self.assertNotIn("planner", text)
+
+    def test_offload_gives_the_settings_that_turn_unused_synced_skills_off(self):
+        skill(os.path.join(self.home, ".claude", "plugins", "synced", "acct", "planner~g2", "skills"), "second", FEED + " Second.")
+        transcript(self.home, "s1", ("Skill", {"skill": "planner:second"}))  # in use, so the plugin's switch stays on
+        rc, text = run("offload", "--project", self.proj, "--json")
+        self.assertEqual(json.loads(text)["synced"], {"enabledPlugins": {"notes@synced": False, "plug@synced": False},
+                                                      "skillOverrides": {"anthropic-skills:pdf": "off"}})
+        rc, text = run("offload", "--project", self.proj)
+        self.assertIn('"anthropic-skills:pdf": "off"', text)
+
+    def test_only_what_can_be_changed_is_linted_or_reworded_and_codex_is_not_charged(self):
+        sk = tidy.scan("claude", self.proj)
+        b = tidy.budgets(sk, 200000)
+        self.assertEqual((b["skills_listed"], b["codex"]["used"]), (4, 0))  # Codex never reads the synced folders
+        rc, text = run("lint", "--project", self.proj, "--min", "info")
+        self.assertIn("4 synced from claude.ai left out", text)
+        self.assertNotIn("planner:planner", text)
+        rc, text = run("lint", "planner", "--project", self.proj, "--json")
+        self.assertEqual([r["id"] for r in json.loads(text)], ["planner:planner"])
+        skill(self.user, "painter", PAINT)
+        rc, text = run("conflicts", "--project", self.proj)
+        self.assertRegex(text, r"painter ~ planner:planner|planner:planner ~ painter")
+        self.assertIn("boundary for painter", text)
+        self.assertNotIn("boundary for planner:planner", text)
+        self.assertIn('planner:planner is synced from claude.ai: reword it there, or set "planner@synced": false', text)
+
+    def test_doctor_says_when_a_synced_copy_keeps_a_parked_skill_listed(self):
+        skill(self.user, "pdf", PAINT + " Local PDF skill.")
+        rc, text = run("park", "pdf", "--project", self.proj)
+        self.assertEqual(rc, 0, text)
+        rc, text = run("parked", "doctor", "--project", self.proj)
+        self.assertIn("pdf: a copy synced from claude.ai is still listed", text)
+
+    def test_doctor_says_when_parking_a_plugin_lets_its_synced_twin_load(self):
+        installed(self.home, "plug", "plug-skill")
+        rc, text = run("park", "--plugin", "plug", "--project", self.proj)
+        self.assertEqual(rc, 0, text)
+        rc, text = run("parked", "doctor", "--project", self.proj)
+        self.assertIn('plug:plug-skill: a copy synced from claude.ai is still listed', text)
+        self.assertIn('"plug@synced": false', text)
+
+    def test_a_broken_manifest_leaves_the_skill_folders(self):
+        write(os.path.join(self.home, ".claude", "plugins", "synced", "acct", "manifest.json"), "{not json")
+        self.assertEqual(sorted(s["id"] for s in tidy.scan("claude", self.proj) if s["listed"]), ["anthropic-skills:pdf", "anthropic-skills:planner"])
+        base = os.path.join(self.home, ".claude", "plugins", "synced", "acct")
+        write(os.path.join(base, "3cac-b8", ".claude-plugin", "plugin.json"), "[1]")
+        write(os.path.join(base, "manifest.json"), json.dumps({"plugins": [{"name": 7}, {"name": ["x"]}, None, {"name": "3cac-b8", "generation": "two"}, {"name": "3cac-b8"}]}))
+        self.assertEqual([s["id"] for s in tidy.scan("claude", self.proj) if s["plugin"] == "3cac-b8"], ["3cac-b8:notes"])
+
+
+def transcript(home, name, *calls, cwd="/work/repo", sub="", first=()):
+    """One context: a line per tool call, each (tool, input)."""
+    rows = [{"type": "user", "cwd": cwd, "entrypoint": "cli", "message": {"content": "go"}}] + list(first)
+    rows += [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": t, "input": i}]}} for t, i in calls]
+    write(os.path.join(home, ".claude", "projects", "p", sub, name + ".jsonl"), "".join(json.dumps(r) + "\n" for r in rows))
+
+
+class TestTogether(Base):
+    """conflicts --together (arXiv 2610.25064): a skill drops another's rules only when both are in one context."""
+
+    def setUp(self):
+        super().setUp()
+        skill(self.user, "feed-scan", FEED)
+        skill(self.user, "radar-sweep", FEED + " Daily.")
+        skill(self.user, "painter", PAINT)
+        self.duo = installed(self.home, "duo", "duo-one", "duo-two", enabled=False)  # parked: loaded by reading its file
+
+    def pairs(self, *argv):
+        rc, text = run("conflicts", "--together", "--project", self.proj, "--json", *argv)
+        self.assertEqual(rc, 0)
+        return [(p["a"], p["b"], p["contexts"]) for p in json.loads(text)["together"]]
+
+    def test_counts_contexts_not_calls_and_reads_of_an_installed_skill(self):
+        both = [("Skill", {"skill": "feed-scan"}), ("Skill", {"skill": "radar-sweep"}), ("Skill", {"skill": "feed-scan"})]
+        transcript(self.home, "s1", *both)
+        transcript(self.home, "s2", *both[:1])
+        transcript(self.home, "a1", ("Read", {"file_path": os.path.join(self.duo, "duo-one", "SKILL.md")}),
+                   ("Bash", {"command": "sed -n 1,40p %s/painter/SKILL.md" % self.user.replace(os.sep, "/")}), sub=os.path.join("s2", "subagents"))
+        self.assertEqual(self.pairs("--min", "1"), [("duo:duo-one", "painter", 1), ("feed-scan", "radar-sweep", 1)])
+        self.assertEqual(self.pairs(), [])
+        transcript(self.home, "s3", *both)
+        self.assertEqual(self.pairs(), [("feed-scan", "radar-sweep", 2)])
+
+    def test_an_older_version_a_typed_command_and_a_home_path_count(self):
+        old = os.path.join(os.path.dirname(os.path.dirname(self.duo)), "0.9", "skills", "duo-one", "SKILL.md")
+        typed = {"type": "user", "message": {"content": "<command-name>/feed-scan</command-name>"}}
+        transcript(self.home, "s1", ("Read", {"file_path": old}), first=[typed])
+        transcript(self.home, "s2", ("PowerShell", {"command": r"Get-Content ~\.claude\skills\painter\SKILL.md"}), ("Skill", {"skill": "duo:duo-two"}))
+        self.assertEqual(self.pairs("--min", "1"), [("duo:duo-one", "feed-scan", 1), ("duo:duo-two", "painter", 1)])
+
+    def test_a_path_behind_a_variable_or_a_cd_counts(self):
+        plug = os.path.dirname(os.path.dirname(self.duo)).replace(os.sep, "/")
+        user = self.user.replace(os.sep, "/")
+        for i, cmd in enumerate((
+                "S=%s/1.0; ls $S | head -3; cat $S/skills/duo-one/SKILL.md" % plug,
+                'P="%s"; Q=$P/1.0; sed -n 1,80p "${Q}/skills/duo-one/SKILL.md" | cut -c1-200' % plug,
+                "E=$(ls -d %s/* | sort -V | tail -1); timeout 9 head -c 900 $E/skills/duo-one/SKILL.md" % plug,
+                "cd %s/1.0 && cat skills/duo-one/SKILL.md" % plug,
+                "sed -n '/^## A/,/^## B/p;/C|D/p' %s/1.0/skills/duo-one/SKILL.md | head -80" % plug,
+                "$d = '%s/1.0'; Get-Content \"$d/skills/duo-one/SKILL.md\"" % plug)):
+            with self.subTest(cmd[:30]):
+                transcript(self.home, "s1", ("Skill", {"skill": "painter"}), ("Bash", {"command": cmd}))
+                self.assertEqual(self.pairs("--min", "1"), [("duo:duo-one", "painter", 1)])
+        transcript(self.home, "s1", ("Skill", {"skill": "painter"}), ("Bash", {"command": "S=%s/feed-scan; grep -c x $S/SKILL.md; cat $S/notes.md" % user}))
+        self.assertEqual(self.pairs("--min", "1"), [])
+
+    def test_two_files_shown_by_one_command_count(self):
+        user = self.user.replace(os.sep, "/")
+        transcript(self.home, "s1", ("Bash", {"command": 'cd /x && cat "%s/feed-scan/SKILL.md" "%s/painter/SKILL.md" | head -200' % (user, user)}))
+        self.assertEqual(self.pairs("--min", "1"), [("feed-scan", "painter", 1)])
+
+    def test_a_skill_called_by_its_folder_name_counts(self):
+        write(os.path.join(self.user, "graph", "SKILL.md"), "---\nname: graph-windows\ndescription: %s\n---\nbody\n" % PAINT)
+        transcript(self.home, "s1", ("Skill", {"skill": "graph"}), ("Skill", {"skill": "feed-scan"}))
+        self.assertEqual(self.pairs("--min", "1"), [("feed-scan", "graph-windows", 1)])
+
+    def test_a_bare_name_means_the_local_skill_not_its_synced_copy(self):
+        skill(os.path.join(self.home, ".claude", "skills", "synced", "acct"), "painter", PAINT + " Synced.")
+        for n in ("painter", "anthropic-skills:painter"):
+            with self.subTest(n):
+                transcript(self.home, "s1", ("Skill", {"skill": n}), ("Skill", {"skill": "feed-scan"}))
+                self.assertEqual(self.pairs("--min", "1"), [tuple(sorted((n, "feed-scan"))) + (1,)])
+
+    def test_a_compaction_ends_a_context_and_only_skills_put_back_stay(self):
+        call = lambda n: {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": n}}]}}
+        cut = {"type": "system", "subtype": "compact_boundary"}
+        back = {"type": "attachment", "attachment": {"type": "invoked_skills", "skills": [{"name": "feed-scan", "content": "x"}, None]}}
+        both = [("feed-scan", "painter", 1)]
+        for first, want in (([cut], []),  # the text of feed-scan is gone when painter comes
+                            ([cut, back], both),  # Claude Code puts skills loaded with the Skill tool back
+                            ([call("painter"), cut, back], both),  # twice in one session counts once
+                            ([dict(cut, subtype="note", content="compact_boundary")], both)):
+            with self.subTest(first):
+                transcript(self.home, "s1", ("Skill", {"skill": "painter"}), first=[call("feed-scan")] + first)
+                self.assertEqual(self.pairs("--min", "1"), want)
+
+    def test_leaves_out_siblings_source_folders_and_test_runs(self):
+        user = self.user.replace(os.sep, "/")
+        transcript(self.home, "s1", ("Skill", {"skill": "duo:duo-one"}), ("Skill", {"skill": "duo:duo-two"}))  # one plugin, made to work together
+        transcript(self.home, "s2", ("Skill", {"skill": "painter"}), ("Read", {"file_path": "/src/feed-scan/skills/feed-scan/SKILL.md"}))  # being edited
+        transcript(self.home, "s3", ("Skill", {"skill": "painter"}), ("Skill", {"skill": "feed-scan"}), cwd=os.path.join(tempfile.gettempdir(), "eval"))
+        transcript(self.home, "s4", ("Skill", {"skill": "painter"}), ("Bash", {"command": "ls %s/feed-scan/SKILL.md" % user}), ("Skill", {"skill": None}))
+        transcript(self.home, "s5", ("Skill", {"skill": "painter"}), ("Skill", {"skill": "not-installed"}), ("Skill", "odd input"))
+        for i, cmd in enumerate(("ls -l %s/feed-scan/SKILL.md | head -3", "grep -n type %s/feed-scan/SKILL.md", "cat notes.md; wc -l %s/feed-scan/SKILL.md")):
+            transcript(self.home, "t%d" % i, ("Skill", {"skill": "painter"}), ("Bash", {"command": cmd % user}))  # named, not shown
+        quoted = {"type": "user", "message": {"content": [{"type": "tool_result", "content": "<command-name>/feed-scan</command-name>"}]}}
+        transcript(self.home, "s6", ("Skill", {"skill": "painter"}), first=[quoted])  # another transcript, printed by a tool
+        self.assertEqual(self.pairs("--min", "1"), [])
+
+    def test_text_says_what_to_do_and_an_empty_list_says_so(self):
+        rc, text = run("conflicts", "--together", "--project", self.proj)
+        self.assertIn("no two skills", text)
+        for n in ("s1", "s2"):
+            transcript(self.home, n, ("Skill", {"skill": "feed-scan"}), ("Skill", {"skill": "radar-sweep"}))
+        rc, text = run("conflicts", "--together", "--project", self.proj)
+        self.assertRegex(text, r"2\s+feed-scan \+ radar-sweep")
+        self.assertIn("references/rules.md", text)
+
+
+class TestConsole(Base):
+    def test_names_outside_the_code_page_print(self):
+        name = "\u043f\u0440\u043e\u0431\u0430"  # a Windows pipe defaults to cp1252, which has no Cyrillic
+        skill(self.user, name, FEED)
+        for extra in ([], ["--json"]):
+            r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "tidy.py"), "scan", "--project", self.proj] + extra,
+                               env=dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0"), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+            self.assertIn(name, r.stdout.decode("utf-8"))
+
+
+class TestParentFolders(Base):
+    def test_project_skills_are_read_from_parent_folders_up_to_the_repository_root(self):
+        inner = os.path.join(self.proj, "packages", "web")
+        skill(os.path.join(inner, ".claude", "skills"), "inner-one", FEED + " Inner.")
+        skill(os.path.join(self.proj, ".claude", "skills"), "root-one", FEED + " Root.")
+        skill(os.path.join(self.tmp, ".claude", "skills"), "outside", PAINT + " Outside.")
+        names = lambda: [s["name"] for s in tidy.scan("claude", inner)]
+        self.assertEqual(names(), ["inner-one", "root-one"])
+        os.rmdir(os.path.join(self.proj, ".git"))
+        write(os.path.join(self.tmp, ".git"), "gitdir: elsewhere")  # a worktree marks its root with a file
+        self.assertEqual(names(), ["inner-one", "outside", "root-one"])
+
+    def test_a_worktree_without_project_skills_gets_those_of_the_main_checkout(self):
+        skill(os.path.join(self.proj, ".claude", "skills"), "root-one", FEED)
+        tree = os.path.join(self.tmp, "tree")
+        names = lambda: [s["name"] for s in tidy.scan("claude", os.path.join(tree, "src"))]
+        for main in (self.proj, "../proj"):  # git writes either form
+            write(os.path.join(tree, ".git"), "gitdir: %s/.git/worktrees/tree\n" % main)
+            self.assertEqual(names(), ["root-one"])
+        write(os.path.join(tree, ".git"), "gitdir: ../proj/.git/modules/tree\n")  # a submodule is a repository of its own
+        self.assertEqual(names(), [])
+        write(os.path.join(tree, ".git"), "gitdir: ../proj/.git/worktrees/tree\n")
+        skill(os.path.join(tree, ".claude", "skills"), "own-one", PAINT)
+        self.assertEqual(names(), ["own-one"])
+
+
 class TestLint(Base):
     def rules(self, desc, extra="", name="demo", body="# b\n"):
         p = skill(self.user, name, desc, extra, body)
@@ -135,6 +428,48 @@ class TestLint(Base):
         self.assertIn("ST003", self.rules(PAINT, name="claude-helper"))
         self.assertEqual([r for r in self.rules(PAINT) if r not in ("ST011",)], [])
 
+    def test_a_header_that_strict_yaml_refuses(self):
+        """Checked against PyYAML on 563 real files and 20,000 made-up headers when it was written (T-20261222-1)."""
+        head = lambda text, before="": tidy.header_faults(before + "---\nname: demo\n" + text + "\n---\nbody: is: not read\n")
+        for good in ('description: "Fixes bugs: finds the cause"', "description: Fixes bugs. Use when asked", "description: >-\n  Fixes bugs: all\n  # kept",
+                     "metadata:\n  version: 1.0\n  note: 'a: b'", "allowed-tools: [Bash, Read]", "description: see http://x.y/z or a:b", "description: 'it''s: so'",
+                     'description: "say \\"a: b\\" now"  # note', "description: one\n  two", "# note: x: y\nlicense: MIT", "tags:\n  - one\n  - two", "description: it's fine", "license: MIT # note: x", "one:\n  a: 1\ntwo:\n  a: 2"):
+            with self.subTest(good):
+                self.assertEqual(head(good), [])
+        for bad, why in (("description: Fixes bugs: finds the cause", "description: a colon and a space in unquoted text"),
+                         ("description: one\n  two: three", "description: a colon and a space in unquoted text"),
+                         ("description: Use when:", "description: a colon and a space in unquoted text"),
+                         ("metadata:\n  note: a: b", "note: a colon and a space in unquoted text"),
+                         ("description: 'it's so'", "description: its quotes do not close where the text ends"),
+                         ('description: "Fixes" bugs', "description: its quotes do not close where the text ends"),
+                         ("argument-hint: [file] [mode]", "argument-hint: text outside its brackets"),
+                         ("description: @me", "description: it starts with @"),
+                         ("description: `x` runs", "description: it starts with `"),
+                         ("description: >- text", "description: text on the line of the >"),
+                         ("name: again", "name is given twice"),
+                         ("metadata:\n\tversion: 1", "a tab in the indentation"),
+                         ("just words", "a line that is no `key: value`: just words")):
+            with self.subTest(bad):
+                self.assertEqual(head(bad), [why])
+        self.assertEqual(head("license: MIT", before="\ufeff"), ["a byte order mark before the first ---"])
+        self.assertEqual(tidy.header_faults("no header: here: at all"), [])
+        p = os.path.join(self.user, "demo", "SKILL.md")
+        write(p, "---\nname: demo\ndescription: Fixes bugs: finds the cause. Use when a test fails and nobody knows why.\n---\n# b\n")
+        rc, text = run("lint", os.path.dirname(p), "--project", self.proj)
+        self.assertEqual(rc, 1)
+        self.assertIn("ST027", text)
+        self.assertIn("description: a colon and a space in unquoted text", text)
+
+    def test_apply_writes_a_header_that_strict_yaml_reads(self):
+        p = skill(self.user, "painter", PAINT)
+        new = os.path.join(self.tmp, "new.txt")
+        want = PAINT + " It's for games: sprites, \"icons\" and textures."
+        write(new, want)
+        rc, _ = run("apply", "painter", "--new", new, "--project", self.proj, "--force")
+        self.assertEqual(rc, 0)
+        self.assertEqual(tidy.header_faults(open(p, encoding="utf-8").read()), [])
+        self.assertEqual(tidy.parse_skill(p)["desc"], want)
+
     def test_similar_without_boundary(self):
         skill(self.user, "feed-scan", FEED)
         skill(self.user, "radar-sweep", FEED + " Daily.")
@@ -146,6 +481,19 @@ class TestLint(Base):
         skill(self.user, "feed-scan", FEED + " To sweep daily, use radar-sweep.")
         rc, text = run("lint", "--project", self.proj)
         self.assertNotIn("ST019", text)
+
+
+class TestOwnSkills(unittest.TestCase):
+    """This plugin's own skills load in every agent (R-20261222-4)."""
+
+    def test_headers_lengths_and_no_nested_skill(self):
+        root = os.path.join(os.path.dirname(HERE), "skills")
+        found = sorted(os.path.relpath(os.path.join(d, n), root).replace(os.sep, "/") for d, _, names in os.walk(root) for n in names if n.lower() == "skill.md")
+        self.assertEqual(found, ["%s/SKILL.md" % n for n in ("tokenwright-catalog", "tokenwright-skills", "tokenwright")])  # a nested one is a skill of its own in some agents
+        for rel in found:
+            with self.subTest(rel), open(os.path.join(root, rel), encoding="utf-8") as fh:
+                self.assertEqual(tidy.header_faults(fh.read()), [])
+                self.assertLessEqual(len(tidy.parse_skill(os.path.join(root, rel))["desc"]), 1024)
 
 
 class TestConflictsAndRewrite(Base):
@@ -337,6 +685,100 @@ class TestUsageBudgetOffload(Base):
         self.assertIn("radar-sweep", brief)
 
 
+class TestSentListing(Base):
+    """budget and offload read the listing Claude Code recorded: bundled and MCP server skills are not on disk."""
+
+    def setUp(self):
+        super().setUp()
+        self.work = os.path.abspath(os.sep + "work-not-temp")  # a folder under temp would count as a headless run
+        skill(self.user, "feed-scan", FEED)
+        write(os.path.join(self.user, "graph", "SKILL.md"), "---\nname: graph-windows\ndescription: %s\n---\nbody\n" % PAINT)
+
+    def listing(self, name, own, served=(), cwd=None, entry="cli", age=0, folder="p", initial=True, extra=()):
+        """A transcript with one listing: own and served are {name: description or None}."""
+        line = lambda n, d: "- " + n + (": " + d if d is not None else "")
+        names = lambda skills: [n.split(" (")[0] for n in skills]
+        text = "\n".join(line(n, d) for n, d in own.items())
+        a = {"type": "skill_listing", "isInitial": initial, "content": text, "names": names(own)}
+        if served:
+            a.update(contentWithoutServedSkills=text, names=names(own) + names(served),
+                     content=text + "\n\nFrom MCP servers:\n" + "\n".join(line(n, d) for n, d in served.items()))
+        row = {"type": "attachment", "entrypoint": entry, "cwd": cwd or self.work, "timestamp": "2026-12-22T10:00:00Z", "version": "2.1.354", "attachment": a}
+        p = os.path.join(self.home, ".claude", "projects", folder, name + ".jsonl")
+        write(p, "\n".join(json.dumps(r) for r in [row] + list(extra)) + "\n")
+        os.utime(p, (os.path.getmtime(p) - age,) * 2)
+
+    def sent(self, project=None):
+        rc, text = run("budget", "--project", project or self.work, "--json")
+        self.assertEqual(rc, 0)
+        return json.loads(text)["sent"]
+
+    def test_bundled_and_served_skills_are_told_apart_from_those_on_disk(self):
+        own = {"feed-scan": FEED, "graph (graph-windows)": PAINT, "duo:one": "x", "tall": "Line one.\nTRIGGER when a\n- b: c", "small": "Short."}
+        self.listing("s1", own, {"tasks:plan": "Plan a day."})
+        s = self.sent()
+        self.assertEqual((s["skills"], s["version"], s["date"], s["same_folder"]), (6, "2.1.354", "2026-12-22", True))
+        self.assertEqual(s["bundled"], {"tall": len("- tall: Line one.\nTRIGGER when a\n- b: c") + 1, "small": len("- small: Short.") + 1})
+        self.assertEqual(list(s["bundled"]), ["tall", "small"])  # largest first
+        self.assertEqual((s["served"], s["served_chars"]), (["tasks:plan"], len("\n\nFrom MCP servers:\n- tasks:plan: Plan a day.")))
+        self.assertEqual(s["name_only"], [])
+        text = run("budget", "--project", self.work)[1]
+        self.assertIn("6 skills", text)
+        self.assertIn("2 come with Claude Code", text)
+        self.assertIn("1 come from MCP servers", text)
+        self.assertNotIn("name only", text)
+
+    def test_the_newest_session_of_this_folder_that_a_person_ran_is_used(self):
+        self.listing("old", {"old-one": "x"}, age=500)
+        self.listing("mine", {"mine": "x"}, age=400)
+        self.listing("far", {"far": "x"}, cwd=os.path.abspath(os.sep + "work-not-temp-2"), age=300)
+        self.listing("eval", {"eval": "x"}, entry="sdk-cli", age=200)
+        self.listing("sub", {"sub": "x"}, age=100, folder=os.path.join("p", "mine", "subagents"))
+        self.assertEqual(list(self.sent()["bundled"]), ["mine"])
+        self.assertEqual(list(self.sent(self.work + "-2")["bundled"]), ["far"])
+        self.assertIsNone(self.sent(self.work + "-3"))  # a longer name is another folder
+        inner = self.sent(os.path.join(self.work, "part"))
+        self.assertEqual((list(inner["bundled"]), inner["same_folder"]), (["mine"], False))
+        self.assertIn("started in " + self.work, run("budget", "--project", os.path.join(self.work, "part"))[1])
+
+    def test_the_folder_is_the_one_the_session_started_in(self):
+        """A session moves to other folders; its project skills stay those of the folder it was started in."""
+        start = os.path.join(self.tmp, "start")
+        skill(os.path.join(start, ".claude", "skills"), "house-rules", FEED)
+        moved = os.path.abspath(os.sep + "moved-to")
+        attachment = {"type": "skill_listing", "isInitial": True, "content": "- house-rules: x\n- tall: y", "names": ["house-rules", "tall"]}
+        rows = [{"type": "summary"}, {"type": "user", "entrypoint": "cli", "cwd": start}, {"type": "attachment", "cwd": moved, "version": "2.1.354", "attachment": attachment}]
+        write(os.path.join(self.home, ".claude", "projects", "p", "s1.jsonl"), "\n".join(json.dumps(r) for r in rows) + "\n")
+        with mock.patch.object(tidy, "headless_session", return_value=False):  # the start folder is under temp here
+            s = tidy.sent_listing(start)
+            self.assertEqual((s["folder"], s["same_folder"], list(s["bundled"])), (start, True, ["tall"]))
+            self.assertIsNone(tidy.sent_listing(moved))
+
+    def test_the_last_full_listing_of_a_session_counts(self):
+        row = lambda n, initial: {"type": "attachment", "cwd": self.work, "attachment": {"type": "skill_listing", "isInitial": initial, "content": "- %s: x" % n, "names": [n]}}
+        self.listing("s1", {"first": "x"}, extra=[row("second", True), row("change-only", False), {"type": "attachment", "cwd": self.work, "attachment": {"type": "skill_listing", "isInitial": True}}])
+        self.assertEqual(list(self.sent()["bundled"]), ["second"])
+
+    def test_skills_listed_by_name_only_are_named(self):
+        self.listing("s1", {"feed-scan": None, "big": "A description."})
+        self.assertEqual(self.sent()["name_only"], ["feed-scan"])
+        self.assertIn("1 are listed by name only (over the budget, or set so): feed-scan", run("budget", "--project", self.work)[1])
+
+    def test_offload_offers_unused_bundled_skills_and_never_writes_them(self):
+        call = {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "used"}}]}}
+        self.listing("s1", {"feed-scan": FEED, "used": "In use.", "idle": "Never called.", "quiet": None}, extra=[call])
+        text = run("offload", "--project", self.work)[1]
+        self.assertIn('{"skillOverrides": {"idle": "name-only"}}', text)
+        run("offload", "--project", self.work, "--write")
+        st = json.load(open(os.path.join(self.home, ".claude", "settings.json"), encoding="utf-8"))
+        self.assertEqual(st["skillOverrides"], {"feed-scan": "name-only", "graph-windows": "name-only"})
+
+    def test_no_recorded_session_says_nothing(self):
+        self.assertIsNone(self.sent())
+        self.assertNotIn("newest session", run("budget", "--project", self.work)[1])
+        self.assertNotIn("come with Claude Code", run("offload", "--project", self.work)[1])
+
+
 class TestConfigDir(Base):
     def test_claude_config_dir_moves_every_claude_path(self):
         cfg = os.path.join(self.tmp, "altcfg")
@@ -509,6 +951,21 @@ class TestParkedFind(unittest.TestCase):
         self.assertEqual(tidy.parked_find(idx, "quantum chromodynamics"), [])
         self.assertEqual(len(tidy.parked_find(idx, "plan pixel money", top=2)), 2)
 
+    def test_find_reads_past_the_cut_index_line(self):
+        d = tempfile.mkdtemp()
+        far = "Make and check maps of places, coasts and rivers " + "in many careful styles " * 8 + "including hex crawls and subway diagrams."
+        write(os.path.join(d, "maps", "SKILL.md"), "---\nname: maps\ndescription: \"%s\"\nwhen_to_use: on 'draw a treasure chart'\n---\n# m\n" % far)
+        line = tidy.index_line("maps", far)
+        self.assertNotIn("subway", line)
+        idx = os.path.join(d, "PARKED.md")
+        with open(idx, "w", encoding="utf-8") as fh:
+            fh.write("- `maps`: %s `%s/SKILL.md`\n" % (line, os.path.join(d, "maps").replace(os.sep, "/"))
+                     + "- `gone`: Sketch a diagram of a program. `%s/none/SKILL.md`\n" % d.replace(os.sep, "/"))
+        self.assertEqual(tidy.parked_find(idx, "a subway diagram")[0][1], "maps")
+        self.assertEqual(tidy.parked_find(idx, "treasure")[0][1], "maps")
+        self.assertEqual(tidy.parked_find(idx, "sketch the program")[0][1], "gone")  # no file: its line still counts
+        self.assertIn("SKILL.md", tidy.parked_find(idx, "subway")[0][2])  # what is printed stays the short line
+
 
 class TestParking(Base):
     def cfg(self, name):
@@ -659,6 +1116,31 @@ class TestParking(Base):
         self.assertNotIn("dangling", text)
         run("unpark", "feed-scan", "--project", self.proj)
         self.assertTrue(os.path.isfile(os.path.join(codex, "feed-scan", "SKILL.md")))
+
+    def test_index_leaves_out_a_deleted_skill_and_forget_drops_its_entry(self):
+        skill(self.user, "feed-scan", FEED)
+        skill(self.user, "painter", PAINT)
+        run("park", "feed-scan", "--project", self.proj)
+        run("park", "painter", "--project", self.proj)
+        lot = os.path.join(self.home, ".agents", "parked-skills")
+        rc, text = run("parked", "forget", "painter", "--project", self.proj)
+        self.assertEqual(rc, 1, text)  # still there: never drop an entry that unpark could restore
+        self.assertIn("painter", tidy.load_manifest("user", self.proj))
+        shutil.rmtree(os.path.join(lot, "painter"))
+        rc, text = run("parked", "index", "--project", self.proj)
+        self.assertEqual(rc, 0, text)
+        for p in (os.path.join(lot, "PARKED.md"), self.cfg("CLAUDE.md")):
+            txt = open(p, encoding="utf-8").read()
+            self.assertNotIn("`painter`", txt)
+            self.assertIn("`feed-scan`", txt)
+        self.assertIn("painter", tidy.load_manifest("user", self.proj))  # a drive may only be away
+        rc, text = run("parked", "doctor", "--project", self.proj)
+        self.assertIn("parked forget painter", text)
+        rc, text = run("parked", "forget", "painter", "--project", self.proj)
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(sorted(tidy.load_manifest("user", self.proj)), ["feed-scan"])
+        rc, text = run("parked", "forget", "painter", "--project", self.proj)
+        self.assertEqual(rc, 1, text)
 
     def test_large_lot_writes_group_summary_and_flags_big_groups(self):
         m = {}

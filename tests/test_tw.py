@@ -433,8 +433,13 @@ class Versions(unittest.TestCase):
         root = Path(tw.__file__).resolve().parents[3]
         tidy = (root / "skills" / "tokenwright-catalog" / "scripts" / "tidy.py").read_text(encoding="utf-8")
         self.assertEqual(re.search(r'^VERSION = "([^"]+)"', tidy, re.M).group(1), tw.VERSION)
-        manifest = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["version"], tw.VERSION)
+        for rel in (".claude-plugin/plugin.json", "plugin.json"):
+            self.assertEqual(json.loads((root / rel).read_text(encoding="utf-8"))["version"], tw.VERSION, rel)
+        skills = sorted((root / "skills").glob("*/SKILL.md"))
+        self.assertEqual(len(skills), 3)
+        for p in skills:  # AGENTS.md: a release bumps these too; they sat at 0.3.8 through 0.4.36
+            m = re.search(r'^  version: "?([0-9.]+)"?$', p.read_text(encoding="utf-8"), re.M)
+            self.assertEqual(m.group(1), tw.VERSION, p.parent.name)
 
 
 class CopilotCli(unittest.TestCase):
@@ -567,12 +572,58 @@ class CacheBust(unittest.TestCase):
                                            "cache_read_input_tokens": r,
                                            "cache_creation": {"ephemeral_1h_input_tokens": w}}}})
                                  for i, (ts, inp, w, r) in enumerate(rows)), encoding="utf-8")
-            self.assertEqual(tw.cache_busts(p), [(3, 21000, 7200)])
+            self.assertEqual(tw.cache_busts(p), [(3, 21000, 7200, "pause", 3600)])
             text = run("score", str(p))
             self.assertIn("cache hit 49.5%, writes 1h 41800 / 5m 0", text)
             self.assertIn("re-wrote 21000 cache tokens after 2h00m idle", text)
             data = json.loads(run("score", str(p), "--json"))
             self.assertEqual([s["kind"] for s in data["sinks"]], ["cache-bust"])
+
+    def test_each_lost_cache_names_its_cause(self):
+        def request(i, ts, write, read, tool=None):
+            return {"type": "assistant", "requestId": "k%d" % i, "timestamp": "2026-11-01T10:%sZ" % ts, "message": {
+                "id": "k%d" % i, "content": [{"type": "tool_use", "id": "t%d" % i, "name": tool, "input": {}}] if tool
+                else [], "usage": {"input_tokens": 0, "output_tokens": 1, "cache_creation_input_tokens": write,
+                                   "cache_read_input_tokens": read}}}
+        rows = [request(1, "00:00", 4000, 0), request(2, "00:05", 60000, 4000),      # new text, nothing lost
+                {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-11-01T10:03:00Z"},
+                request(3, "03:05", 50000, 4000, "ToolSearch"),                      # after the compaction
+                request(4, "03:08", 51000, 4000),                                    # after the tool load
+                request(8, "12:00", 0, 0),                                           # a limit notice, no request
+                request(5, "13:08", 55500, 0),                                       # after ten idle minutes
+                request(6, "13:10", 300, 55500), request(7, "13:12", 52000, 4000)]   # two seconds, no tool load
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.jsonl"
+            p.write_text("".join(line(r) for r in rows), encoding="utf-8")
+            self.assertEqual(tw.cache_busts(p), [(3, 50000, 180, "compaction", 300), (4, 51000, 3, "tools", 300),
+                                                 (6, 55500, 600, "pause", 300), (8, 52000, 2, "change", 300)])
+            text = json.dumps(json.loads(run("score", str(p), "--json"))["sinks"])
+            self.assertEqual([text.count(w) for w in ("after a compaction", "right after ToolSearch", "after 10m00s idle",
+                                                      "only 0m02s after the last one")], [1, 1, 1, 1])
+            self.assertEqual(text.count("a pause over the cache TTL"), 1)
+
+    def test_a_cache_lives_from_request_to_request_as_long_as_it_was_written_for(self):
+        def score(life, times):
+            rows = []
+            for i, (sent, done, write, read) in enumerate(times):
+                rows += [{"type": "user", "timestamp": "2026-11-01T1%sZ" % sent, "message": {"content": "go"}},
+                         {"type": "assistant", "requestId": "t%d" % i, "timestamp": "2026-11-01T1%sZ" % done,
+                          "message": {"id": "t%d" % i, "content": [], "usage": {
+                              "input_tokens": 0, "output_tokens": 1, "cache_creation_input_tokens": write,
+                              "cache_read_input_tokens": read,
+                              "cache_creation": {"ephemeral_%s_input_tokens" % life: write}}}}]
+            with tempfile.TemporaryDirectory() as d:
+                p = Path(d) / "s.jsonl"
+                p.write_text("".join(line(r) for r in rows), encoding="utf-8")
+                return tw.cache_busts(p), json.dumps(json.loads(run("score", str(p), "--json"))["sinks"])
+        # three minutes of thinking, then a tool: 137 s after the answer, 320 s after the request
+        busts, text = score("5m", [("0:44:00", "0:47:04", 90000, 0), ("0:49:20", "0:49:22", 71000, 20000)])
+        self.assertEqual(busts, [(2, 71000, 320, "pause", 300)])
+        self.assertIn("5m from request to request", text)
+        # 40 minutes do not end a cache written for an hour: something else changed
+        busts, text = score("1h", [("0:00:00", "0:00:09", 90000, 0), ("0:40:00", "0:40:05", 71000, 20000)])
+        self.assertEqual(busts, [(2, 71000, 2400, "change", 3600)])
+        self.assertIn("only 40m00s after the last one", text)
 
 
 # harvestwright: kevintngo-paper-city-skill https://github.com/kevintngo/paper-city-skill tier - 2026-11-28
@@ -657,9 +708,18 @@ class Images(unittest.TestCase):
                 f = Path(d, name)
                 f.write_bytes(data + bytes(60000))      # padded so the old byte count would have warned
                 self.assertEqual(tw.image_size(f), (900, 675), name)
-                self.assertEqual(tw.image_tokens(f), 810, name)
+                self.assertEqual(tw.image_tokens(f), 33 * 25, name)
                 self.assertEqual(self._pre(f), "", name)
                 self.assertEqual(self._pre(f, "block"), "", name)
+
+    def test_visual_tokens_match_the_documented_table(self):
+        # https://platform.claude.com/docs/en/build-with-claude/vision, high-resolution and standard tier
+        for (w, h), high, standard in (((200, 200), 64, 64), ((1000, 1000), 1296, 1296), ((1092, 1092), 1521, 1521),
+                                       ((1920, 1080), 2691, 1560), ((2000, 1500), 3888, 1564),
+                                       ((3840, 2160), 4784, 1560)):
+            self.assertEqual(tw.visual_tokens(w, h), high, (w, h))
+            self.assertAlmostEqual(tw.visual_tokens(w, h, 1568, 1568), standard, delta=8, msg=(w, h))
+        self.assertEqual(tw.visual_tokens(5152, 56), 92)        # a long strip is shrunk by its edge: 2576 x 28
 
     def test_large_image_gets_resize_advice_and_is_never_denied(self):
         with tempfile.TemporaryDirectory() as d:
@@ -667,7 +727,7 @@ class Images(unittest.TestCase):
             f.write_bytes(_png(4000, 3000))
             for mode in ("warn", "block"):
                 o = json.loads(self._pre(f, mode))["hookSpecificOutput"]
-                self.assertIn("~16000 tokens", o["additionalContext"])
+                self.assertIn("~4784 tokens", o["additionalContext"])      # the cap, not 4000 x 3000 / 750
                 self.assertNotIn("Grep", o["additionalContext"])
                 self.assertNotIn("permissionDecision", o)
 
@@ -700,9 +760,9 @@ class Images(unittest.TestCase):
             s.joinpath("evals", "fixture.png").write_bytes(_png(3000, 3000))
             rep = tw.skill_report(s)
             self.assertEqual(rep["images"], 3)
-            self.assertEqual(rep["image_tokens"], 810 + 100 + tw.IMAGE_TOKENS)
+            self.assertEqual(rep["image_tokens"], 33 * 25 + 11 * 9 + tw.IMAGE_TOKENS)
             self.assertEqual(rep["on_demand_tokens"], before + rep["image_tokens"])
-            self.assertIn("demo: on-demand includes 3 image(s), ~2510 tokens", run("skill", str(s)))
+            self.assertIn("demo: on-demand includes 3 image(s), ~2524 tokens", run("skill", str(s)))
 
 
 class CrushTest(unittest.TestCase):
@@ -825,9 +885,9 @@ class Usage(unittest.TestCase):
             states = sorted(tw.cache_state(c) for c in calls)
             self.assertEqual(states, ["rebuilt", "reused", "uncached", "uncached"])
             rows = tw.usage_rollup(calls, "model")
-            # opus: 1M 5m writes at 6.25 + 1000 out at 25/M + 900k reads at 0.5 + 20 fresh at 5/M
-            self.assertAlmostEqual(rows["claude-opus-5-5"]["usd_micro"] / 1e6, 6.25 + 0.025 + 0.45 + 0.0001, 4)
-            self.assertEqual(rows["claude-sonnet-5"]["usd_micro"], 15000000)
+            # opus 5.5: 1M 5m writes at 5 + 1000 out at 20/M + 900k reads at 0.2 + 20 fresh at 4/M
+            self.assertAlmostEqual(rows["claude-opus-5-5"]["usd_micro"] / 1e6, 5 + 0.02 + 0.18 + 0.00008, 4)
+            self.assertEqual(rows["claude-sonnet-5"]["usd_micro"], 10000000)
             self.assertEqual(rows["mystery-model"]["unpriced"], 1)
             self.assertEqual(len(list(tw.usage_calls(d, since="2026-12-02"))), 3)
             self.assertEqual(list(tw.usage_calls(d, project="nope")), [])
@@ -839,9 +899,28 @@ class Usage(unittest.TestCase):
             self.assertEqual(data["total"]["calls"], 4)
             self.assertTrue(data["tips"])
 
+    def test_price_by_model_name(self):
+        def cost(model, fast=False, **n):
+            return tw.call_cost({"model": model, "fresh": 0, "out": 0, "read": 0, "w5m": 0, "w1h": 0, "fast": fast, **n})
+        m = 1000000
+        for model, fresh, out_, read, w1h in (      # dollars per million tokens, from the pricing page
+                ("claude-fable-5-2", 8, 40, 0.2, 16), ("claude-fable-5-1", 10, 50, 0.25, 20),
+                ("claude-fable-5", 10, 50, 1, 20), ("claude-opus-5-6", 4, 20, 0.2, 8),
+                ("claude-opus-5", 5, 25, 0.5, 10), ("us.anthropic.claude-opus-4-5-20251101-v1:0", 5, 25, 0.5, 10),
+                ("claude-opus-4-1-20250805", 15, 75, 1.5, 30), ("claude-opus-4-20250514", 15, 75, 1.5, 30),
+                ("claude-sonnet-5-6[1m]", 2, 10, 0.1, 4), ("claude-sonnet-5", 2, 10, 0.2, 4),
+                ("claude-sonnet-4-6", 3, 15, 0.3, 6), ("claude-haiku-4-5@20251001", 1, 5, 0.1, 2)):
+            self.assertAlmostEqual(cost(model, fresh=m), fresh, 6, model)
+            self.assertAlmostEqual(cost(model, out=m), out_, 6, model)
+            self.assertAlmostEqual(cost(model, read=m), read, 6, model)
+            self.assertAlmostEqual(cost(model, w1h=m), w1h, 6, model)
+            self.assertAlmostEqual(cost(model, True, read=m, out=m), 2 * (read + out_), 6, model)
+        # Haiku 5.5: a prompt over 100,000 tokens costs five times as much, its output too
+        self.assertAlmostEqual(cost("claude-haiku-5-5", read=100000, out=m), 0.001 + 0.5, 6)
+        self.assertAlmostEqual(cost("claude-haiku-5-5", read=100001, out=m), 0.005 + 2.5, 5)
+        for unknown in ("claude-opus-9", "claude-opus-5-7", "claude-3-opus-20240229", "gpt-x", "", None):
+            self.assertIsNone(cost(unknown, fresh=m), unknown)
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class MediaTest(unittest.TestCase):
@@ -864,7 +943,7 @@ class MediaTest(unittest.TestCase):
             Path(d, "p", "s.jsonl").write_text("".join(line(r) for r in recs), encoding="utf-8")
             data = json.loads(run("media", "--root", d, "--json"))
         kinds = {k["kind"]: k for k in data["kinds"]}
-        self.assertEqual(kinds["contact sheet (rank)"]["tokens"], 100)
+        self.assertEqual(kinds["contact sheet (rank)"]["tokens"], 27 * 4)
         self.assertEqual(kinds["pasted image (caption/ocr)"]["count"], 1)
         self.assertEqual(kinds["audio/video command (stt/frames)"]["count"], 1)
         self.assertEqual(kinds["big text: shell output (triage)"]["tokens"], tw.tokens(30000))
@@ -973,3 +1052,115 @@ class AuditTest(unittest.TestCase):
         self.assertGreater(t["dumps"], 0)
         self.assertEqual(t["parking_saving"], 300)
         self.assertEqual(t["missed_carried"], t["missed_now"] * 1)
+
+
+class Results(unittest.TestCase):
+    """tw.py results: tool output per request by model and effort."""
+    def ask(self, i, model, cmd, effort="medium", version="2.1.354", ts="2026-12-22T10:00:00.000Z", name="Bash", **more):
+        return line({"type": "assistant", "requestId": "q%s" % i, "timestamp": ts, "version": version, "effort": effort,
+                     "message": {"id": "m%s" % i, "model": model, "content": [
+                         {"type": "tool_use", "id": "t%s" % i, "name": name, "input": {"command": cmd}}]}, **more})
+
+    def got(self, i, text, ts="2026-12-22T10:00:01.000Z", **more):
+        return line({"type": "user", "timestamp": ts, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t%s" % i, "content": text, **more}]}})
+
+    def folder(self, d, **files):
+        for name, text in files.items():
+            f = Path(d, "p", *name.split("__")).with_suffix(".jsonl")
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text, encoding="utf-8")
+        return d
+
+    def test_lines_asked(self):
+        for cmd, want in (("head -20 a.txt", (20, 1)), ("head -n 20 a | tail -5", (25, 2)), ("tail -n5 a", (5, 1)),
+                          ("sed -n '10,29p' a", (20, 1)), ('sed -n "1,5p;9,9p;12p" a', (7, 3)), ("sed -n 3,4p a", (2, 1)),
+                          ("Get-Content a -TotalCount 50", (50, 1)), ("gc a | Select-Object -Last 7", (7, 1)),
+                          ("head -c 300 a", (0, 0)), ("tail -n +20 a", (0, 0)), ("sed -n '/x/,/y/p' a", (0, 0)),
+                          ("grep -n x a", (0, 0)), ("ls", (0, 0))):
+            self.assertEqual(tw.lines_asked(cmd), want, cmd)
+
+    def test_groups_count_each_request_and_result_once(self):
+        a = self.ask(1, "claude-opus-5-6", "sed -n '1,2p' secret-name.txt") + self.got(1, "one" + chr(10) + "two")
+        with tempfile.TemporaryDirectory() as d:
+            self.folder(d, s1=a + self.ask(1, "claude-opus-5-6", "rerun-7"), s2=a,        # s2 is s1 resumed
+                        s1__subagents__x=self.ask(2, "claude-opus-5-6", "ls") + self.got(2, "y" * 40),
+                        s3=self.ask(3, "claude-opus-5-6", "", name="Read") + self.got(3, [{"type": "text", "text": "z" * 60}])
+                        + self.ask(4, "<synthetic>", "ls") + self.got(4, "w" * 999))
+            data = json.loads(run("results", "--root", d, "--days", "0", "--json"))
+            text = run("results", "--root", d, "--days", "0")
+        rows = {g["where"]: g for g in data["groups"]}
+        self.assertEqual(rows["main"]["requests"], 2)
+        self.assertEqual(rows["main"]["chars_per_request"], round((7 + 60) / 2))    # the Read counts, the synthetic one does not
+        self.assertEqual((rows["main"]["shell_calls"], rows["main"]["mean"], rows["main"]["lines_asked"]), (1, 7, 2))
+        self.assertEqual((rows["sub"]["requests"], rows["sub"]["chars_per_request"]), (1, 40))
+        self.assertEqual((data["received_of_asked"], data["lone_reads"]), (1.0, 1))
+        for private in ("secret-name", "rerun-7", "yyyy"):        # sizes only, no command and no output
+            self.assertNotIn(private, text + json.dumps(data))
+
+    def test_kept_out_is_what_a_lower_limit_leaves_in_a_file(self):
+        g = {"requests": 1, "chars": 0, "shell": [1000, 9000, 20000], "asked": [], "lone": []}
+        r = tw.result_stats(g, 10000)
+        self.assertEqual((r["over_limit_pct"], r["kept_out_pct"]), (33, 60))        # 18,000 of 30,000
+        self.assertEqual((r["median"], r["mean"], r["p90"], r["lines_asked"]), (9000, 10000, 20000, None))
+        r = tw.result_stats(g, 4000)
+        self.assertEqual((r["over_limit_pct"], r["kept_out_pct"]), (67, 83))        # 7,000 + 18,000
+        self.assertEqual(tw.result_stats({"requests": 0, "chars": 0, "shell": [], "asked": [], "lone": []})["kept_out_pct"], 0)
+
+    def many(self, model, size, effort, version, start, n=100):
+        return "".join(self.ask("%s%d" % (start, i), model, "head -%d f" % (size // 10), effort, version)
+                       + self.got("%s%d" % (start, i), ("x" * 9 + chr(10)) * (size // 10)) for i in range(n))
+
+    def test_compares_models_only_at_the_same_effort(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.folder(d, a=self.many("claude-opus-5-5", 100, "low", "2.1.352", "a"),
+                        b=self.many("claude-opus-5-5", 200, "medium", "2.1.352", "b"),
+                        c=self.many("claude-opus-5-6", 500, "medium", "2.1.354", "c"),
+                        e=self.many("claude-opus-5-6", 900, "max", "2.1.354", "e"),
+                        f=self.many("claude-sonnet-5-6", 900, "medium", "2.1.354", "f"),
+                        g=self.many("claude-opus-5-7", 900, "medium", "2.1.355", "g", n=99))    # too few to compare
+            data = json.loads(run("results", "--root", d, "--days", "0", "--json"))
+            text = run("results", "--root", d, "--days", "0")
+            version = json.loads(run("results", "--root", d, "--days", "0", "--by", "version", "--json"))
+        self.assertEqual(data["pairs"], [{"newer": "claude-opus-5-6", "older": "claude-opus-5-5", "effort": "medium",
+                                          "where": "main", "ratio": 2.5}])
+        self.assertIn("claude-opus-5-6 takes in 2.5x the tool text per request of claude-opus-5-5 (medium effort, "
+                      "main session): 500 against 200; a shell command asks for 50 lines against 20", text)
+        self.assertIn("got 1.00 of the lines it asked for", text)
+        self.assertIn("the agent's choice", text)
+        self.assertEqual(version["pairs"], [])          # no model ran on two versions at one effort
+        self.assertEqual(version["groups"][0]["version"], "2.1.355")
+
+    def test_compares_versions_of_the_harness(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.folder(d, a=self.many("claude-opus-5-6", 900, "medium", "2.1.99", "a"),
+                        b=self.many("claude-opus-5-6", 300, "medium", "2.1.354", "b"),
+                        c=self.many("claude-opus-5-6", 600, "medium", "2.1.355", "c"))
+            pairs = json.loads(run("results", "--root", d, "--days", "0", "--by", "version", "--json"))["pairs"]
+        self.assertEqual([(p["newer"], p["older"], p["ratio"]) for p in pairs],
+                         [("2.1.355 claude-opus-5-6", "2.1.354 claude-opus-5-6", 2.0)])     # 99 sorts before 354
+
+    def test_says_so_when_the_output_is_cut_on_the_way(self):
+        cut = "".join(self.ask(i, "claude-opus-5-6", "head -100 f") + self.got(i, ("x" + chr(10)) * 10) for i in range(6))
+        failed = "".join(self.ask("f%d" % i, "claude-opus-5-6", "head -100 f") + self.got("f%d" % i, "no such file", is_error=True)
+                         for i in range(9))
+        with tempfile.TemporaryDirectory() as d:
+            self.folder(d, a=cut + failed)
+            text = run("results", "--root", d, "--days", "0")
+        self.assertIn("got 0.10 of the lines it asked for (median of 6 calls): the output is cut on the way", text)
+
+    def test_window_limit_and_empty_folder(self):
+        old, new = "2020-01-01T00:00:00.000Z", "2999-01-01T00:00:00.000Z"
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(run("results", "--root", d).strip(), "no requests found")
+            self.folder(d, a=self.ask(1, "claude-opus-5-6", "ls", ts=old) + self.got(1, "x" * 10, ts=old)
+                        + self.ask(2, "claude-opus-5-6", "ls", ts=new) + self.got(2, "x" * 30, ts=new))
+            data = json.loads(run("results", "--root", d, "--days", "5", "--json"))
+            self.assertEqual((data["groups"][0]["requests"], data["groups"][0]["mean"]), (1, 30))
+            self.assertIn("--limit must lie between 4000 and 128000", run("results", "--root", d, "--limit", "2000"))
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(tw.main(["results", "--root", d, "--limit", "200000"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

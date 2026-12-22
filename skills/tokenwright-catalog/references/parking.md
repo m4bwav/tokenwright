@@ -19,7 +19,7 @@ Rarely used skills leave every folder a host scans, so their descriptions cost n
 
 Aliases: other hosts often reach the same folder through their own link (a junction `~/.agents/skills/<name>` pointing at `~/.claude/skills/<name>`, used by Codex). In move and link mode `park` finds every link in any known skill root (all hosts, user and project) that resolves to the skill's folder (or the link's target), records it in the entry as `aliases`, and removes it, never its target, so nothing is left dangling. `unpark` recreates each alias as a link to the restored folder. For a skill parked before aliases were recorded, whose links were removed by hand, record them with `parked alias NAME PATH` so `unpark` brings them back. `parked doctor` also reports any link in a skill root that points at a missing folder or into the lot.
 
-Plugin skills are never moved or edited: the cache is overwritten on update and its path changes with the version. `parked doctor` reports paths that moved.
+Plugin skills are never moved or edited: the cache is overwritten on update and its path changes with the version. `parked doctor` reports paths that moved. Skills synced from a claude.ai account cannot be parked either; `parked doctor` names a parked skill whose synced copy is still listed, and the setting that turns it off.
 
 ## How the agent uses a parked skill
 
@@ -27,4 +27,4 @@ The index header tells it: when a line matches, read that SKILL.md in full, trea
 
 ## Choosing what to park
 
-`parked suggest --days 30` lists listed skills with no invocation in the transcripts, largest listing cost first. A skill used monthly looks unused over 30 days: ask the user before parking. Keep groups at 8 or fewer (`--group`); `park` warns when a group grows past that. Check with `parked doctor` after any plugin update.
+`parked suggest --days 30` lists listed skills with no invocation in the transcripts, largest listing cost first. A skill used monthly looks unused over 30 days: ask the user before parking. Keep groups at 8 or fewer (`--group`); `park` warns when a group grows past that. Check with `parked doctor` after any plugin update. A parked skill whose folder was deleted is left out of the index; `parked forget NAME` drops its entry, and refuses while the folder is still there.

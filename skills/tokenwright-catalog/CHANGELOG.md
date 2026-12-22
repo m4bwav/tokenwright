@@ -2,14 +2,32 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
-Entry shape: `### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead bundled link) and ST025 (hardcoded credential)
-- because: harvest ac-agent-skills-rubric (awesome-copilot instructions/agent-skills.instructions.md, MIT): of its checklist, relative links to bundled files and no hardcoded credentials were the two mechanical rules lint did not check; the rest were covered (ST001, ST004-ST009, ST016, ST020, ST023) or judgement.
-- files: scripts/tidy.py (missing_bundled_links, bundled_secrets, lint_skill, BODY_RULES), references/rules.md (ST024, ST025), SKILL.md (rule range, version), ../../tests/test_tidy.py (test_missing_bundled_link_and_secret), versions.
-- Measured on the owner's skills: 38 installed skills 35 findings before and after; 267 source skills 296 before, 297 after (the one is a real dead-link set in a partial copy of sfxwright). evals/ and tests/ are skipped because redaction tests hold fake tokens (everlast-capture). Not adopted as checks: script --help (Blender and test scripts would fire), Gotchas section, step counts (judgement).
-
-### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
+Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
+
+### C-20261222-2 · 2026-12-22 · Version 0.4.40: `budget` shows the list that was really sent; ST027 for headers other agents refuse
+- because: R-20261222-3 (a fifth of the list is not on disk), R-20261222-4 (invalid YAML and long descriptions make other agents drop a skill), R-20261222-5.
+- files: scripts/tidy.py (sent_listing, header_faults, lint, budget, offload), SKILL.md Steps 1 and 3, ../tokenwright-skills/evals (fixture), references/rules.md (ST005, ST027, Other agents), ../tokenwright/SKILL.md and ../tokenwright-skills/SKILL.md (quoted descriptions), ../../tests/test_tidy.py, records.
+- `budget` reads the newest session of the folder and prints how many skills and characters it was sent, how many come with Claude Code or from MCP servers, and which are listed by name only. `offload` offers "name-only" entries for unused bundled skills and never writes them.
+- ST027 agrees with PyYAML on 563 real skill, agent and command files. Two of this plugin's own three descriptions held an unquoted colon, so OpenCode, OpenClaw and pi dropped those skills; both are quoted now.
+- The fixture under `tokenwright-skills/evals` is stored as SKILL.txt: Codex, Hermes and OpenCode load every nested SKILL.md, so a made-up bloated skill stood in their lists. A test holds all of this for the plugin's own skills.
+
+### C-20261222-1 · 2026-12-22 · Version 0.4.38: `conflicts --together`; the scan lists synced and parent-folder skills
+- because: R-20261222-1 (arXiv 2610.25064) and R-20261222-2. `conflicts` compares descriptions, so it cannot find two skills that say how to write the same file, and when both had to stay the only advice was to park one. The scan also missed every skill synced from a claude.ai account and every project skill in a parent folder, so `budget`, `conflicts`, `usage` and `offload` worked on less than half of the real list.
+- files: scripts/tidy.py (synced_roots, project_dirs, managed_copy, synced_off, loaded_together, cmd_together; scan, budgets, conflicts, lint, offload, park, parked suggest and doctor), SKILL.md (Step 2 item 8; other wording tightened to pay for it, and "Source folders only" dropped from the split line since `split` refuses other copies itself), references/rules.md (Two skills that write the same thing), references/parking.md, ../../README.md, ../../tests/test_tidy.py.
+- `conflicts --together` counts the contexts in which skills of different plugins were loaded: Skill calls, typed commands, and SKILL.md files shown by Read or a shell command. Eval and script runs are left out. On one install, 2,347 sessions of 30 days in 10 s: 14 pairs, the same 14 with the same counts as a second parser written from scratch; of 169 files counted because a shell command printed them, 25 read at random were all real. Synced copies are never edited, moved or linted by default; `offload` prints the settings that turn unused ones off, `conflicts` says where to reword them, `parked doctor` names a parked skill whose synced copy is still listed, and Codex is not charged for them. Of a local skill and its synced copy, a bare name means the local one.
+- found in review and fixed before the merge: a compaction ends a context (6 of 20 pairs had met only across one, when the file shown first was already gone; skills loaded with the Skill tool are put back and stay counted); of several account folders only the signed-in one is read; a linked worktree with no project skills at its root gets those of the main checkout; tidy.py prints UTF-8 into a pipe (a skill or folder name outside the Windows code page stopped `scan` and `offload`).
+
+### C-20261221-2 · 2026-12-21 · Version 0.4.37: the parked index leaves out deleted skills; `parked forget`
+- because: two parked skills whose folders had been deleted on purpose stayed in the index, and `parked find` ranked one of them first with a path to nothing. Re-indexing did not drop them, and the only cure was editing parked.json by hand.
+- files: scripts/tidy.py (gone_skills, forget, reindex, parked_doctor), references/parking.md, ../../tests/test_tidy.py, ../../tests/test_tw.py, versions.
+- `parked index` skips a skill whose SKILL.md is not on disk but keeps its entry, since a drive may only be away; `parked doctor` names it, and `parked forget NAME` drops the entry once the folder is gone. The three SKILL.md `metadata.version` values, left at 0.3.8 since that release, follow the plugin again and a test holds them there. The comment on `parked find` said 92% where the measurement was 91%.
+
+### C-20261221-1 · 2026-12-21 · Version 0.4.36: `parked find` ranks on each skill's whole description
+- because: two parked skills were never found for questions they answer, and rewriting their index lines by hand fixed only those two. The index line is cut at 150 characters (`index_line`), 108 of 139 lines on that install are cut, and `parked find` ranked nothing but the lines.
+- files: scripts/tidy.py (_line_description, parked_find), ../../tests/test_tidy.py (test_find_reads_past_the_cut_index_line), versions.
+- Measured on that install with the parked skills' own trigger prompts (262 prompts, 105 skills, no model): the right skill came first for 44% and in the top three for 64% before, 76% and 91% after, at 19 ms a query instead of 3. The variants were compared on one half of the skills and confirmed on the other; leaving out a description's "Not for" part or adding the body's headings gained nothing, so neither is done. Trigger prompts are written by the people who wrote the descriptions, so real wording will do worse than this. The index and what `find` prints stay as short as before; a line whose SKILL.md is gone is ranked on the line alone.
 
 ### C-20261217-4 · 2026-12-17 · Version 0.4.26: conflicts --stability counts ties and no-route honestly
 - because: an independent check found a tie at the top went to the reverse-alphabetical skill and counted as correct and stable, an all-zero result counted as a route, an unknown skill was scored wrong silently, a missing field raised KeyError and bad JSON read as "no pairs".
@@ -55,13 +73,18 @@ Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/sk
 - files: scripts/tidy.py (parked_find, cmd_parked find, render_index block text), SKILL.md (parking line), ../../tests/test_tidy.py (TestParkedFind), versions.
 - Measured on the owner's 120-line index: tuning set 8 of 10 tasks with the right skill in the top 3; first held-out set exposed two bugs (lines marked (unpark) were skipped, plurals did not match), fixed; second held-out set 6 of 8. A hit costs three lines instead of the whole index; a miss says to read the index.
 
+### C-20261203-1 · 2026-12-03 · Version 0.4.9: lint ST024 (dead bundled link) and ST025 (hardcoded credential)
+- because: harvest ac-agent-skills-rubric (awesome-copilot instructions/agent-skills.instructions.md, MIT): of its checklist, relative links to bundled files and no hardcoded credentials were the two mechanical rules lint did not check; the rest were covered (ST001, ST004-ST009, ST016, ST020, ST023) or judgement.
+- files: scripts/tidy.py (missing_bundled_links, bundled_secrets, lint_skill, BODY_RULES), references/rules.md (ST024, ST025), SKILL.md (rule range, version), ../../tests/test_tidy.py (test_missing_bundled_link_and_secret), versions.
+- Measured on the owner's skills: 38 installed skills 35 findings before and after; 267 source skills 296 before, 297 after (the one is a real dead-link set in a partial copy of sfxwright). evals/ and tests/ are skipped because redaction tests hold fake tokens (everlast-capture). Not adopted as checks: script --help (Blender and test scripts would fire), Gotchas section, step counts (judgement).
+
 ### C-20261127-1 · 2026-11-27 · Version 0.4.3: parked plugin entries follow plugin updates
 - because: user report (a parked plugin's index pointed at a cache folder two versions old, so a parked read loaded old instructions); 79 of the owner's parked plugin entries were stale.
 - files: scripts/tidy.py (claude_plugin_roots include_disabled, refresh_plugin_paths, reindex, parked_doctor), tests/test_tidy.py.
 - An update leaves the old versioned cache folder in place, so the old "path missing" check never fired, and the lookup skipped disabled plugins, which every parked plugin is. `parked index` now re-points entries to the current installPath, and `parked doctor` reports stale ones.
 
 ### C-20261116-1 · 2026-11-16 · Version 0.3.12: token estimates at the measured 2.3 chars a token; Codex budget keeps bytes / 4
-- because: tokenwright T-20261116-10 (real rate 2.28 chars a token; chars/4 under-counts by ~75%).
+- because: the hub's transcript scan of 2026-11-16 (real rate 2.28 chars a token; chars/4 under-counts by ~75%).
 - files: scripts/tidy.py (est_tokens, codex_tokens, budgets, ST016), tests/test_tidy.py, references/rules.md (ST016).
 - Display and ST016 figures use 2.3. Codex's listing budget is still emulated at bytes / 4, as Codex counts it. On the owner's catalog ST016 now flags 12 skill bodies instead of 1 (bodies over ~11.5K chars cost over 5K real tokens when they load); kept as a warning, small ruling.
 

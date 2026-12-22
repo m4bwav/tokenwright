@@ -18,6 +18,8 @@ Commands
                           share of calls that reused or rebuilt the prompt cache, tips
                           (idea: github/awesome-copilot chronicle-stats, MIT)
   audit [--last N]        did tokenwright pay: fixed cost, parking saving, runtime use, missed chances
+  results [--days N]      tool output per request by model and effort: did it grow, who asked for it, and what
+                          a lower inline limit would keep out
   crush [file|-]          triage view of big JSON or log output: head, tail and rare items; full copy saved to disk
 
 Token counts are estimates (about 4 characters per token for English and code). Use them to rank, not to bill.
@@ -43,7 +45,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.35"
+VERSION = "0.4.40"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -51,10 +53,11 @@ POLL_RUNS = 3               # the same shell command run this often is polling
 DEBUG_LOOP_ERRORS = 3       # this many failed calls in a row to one tool is a debug loop
 SNAP_DIR_DEFAULT = ".tokenwright/snapshots"
 SNAP_MAX_BYTES = 2_000_000
-IMAGE_TOKENS = 1600         # a full-size image costs roughly this much; resize to cut it
+IMAGE_TOKENS = 1600         # an image whose size cannot be read is counted as this much
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
-IMAGE_PX_PER_TOKEN = 750    # an image costs about width x height / 750 tokens
-IMAGE_WARN_TOKENS = 3200    # twice a full-size image: above this the pre hook suggests a smaller size
+IMAGE_PATCH = 28            # an image costs one token per patch of 28 x 28 pixels
+IMAGE_EDGE, IMAGE_CAP = 2576, 4784  # Claude 4.7 and later shrink an image to these limits (older: 1,568 and 1,568)
+IMAGE_WARN_TOKENS = 3200    # about 1,580 x 1,580 pixels: above this the pre hook suggests a smaller size
 METER_STEP_TOKENS = 43000   # the hook meter speaks once per this many tokens of tool output (~100k chars)
 COMPARE_MIN_CALLS = 10      # past sessions shorter than this are not compared
 
@@ -123,11 +126,18 @@ def image_size(path):
     return (w, ht) if w > 0 and ht > 0 else None
 
 
+def visual_tokens(w, h, edge=IMAGE_EDGE, cap=IMAGE_CAP):
+    """Tokens Claude counts for an image: one per started 28 x 28 pixel patch, after shrinking it to the model's
+    limits (https://platform.claude.com/docs/en/build-with-claude/vision, read 2026-12-22). A shrunk image comes
+    out at the cap or a few tokens under it."""
+    scale = min(1.0, edge / max(w, h))
+    return min(cap, math.ceil(w * scale / IMAGE_PATCH) * math.ceil(h * scale / IMAGE_PATCH))
+
+
 def image_tokens(path):
-    """Tokens an image costs by pixel count, or None when its header cannot be parsed. No cap is applied:
-    the research notes state no size at which a host downsizes, so a very large image is overestimated."""
+    """Tokens an image costs by its size, or None when its header cannot be parsed."""
     wh = image_size(path)
-    return int(math.ceil(wh[0] * wh[1] / IMAGE_PX_PER_TOKEN)) if wh else None
+    return visual_tokens(*wh) if wh else None
 
 
 # ---------------------------------------------------------------- media (offload measurement)
@@ -146,7 +156,7 @@ def _b64_image_tokens(src):
         wh = image_size(base64.b64decode(data[:400000] + "=" * (-len(data[:400000]) % 4)))
     except ValueError:
         wh = None
-    return int(math.ceil(wh[0] * wh[1] / IMAGE_PX_PER_TOKEN)) if wh else IMAGE_TOKENS
+    return visual_tokens(*wh) if wh else IMAGE_TOKENS
 
 
 def _images_in(c):
@@ -291,6 +301,183 @@ def cmd_media(a):
     return 0
 
 
+# ---------------------------------------------------------------- results (did tool output grow, and who asked for it)
+
+INLINE_LIMIT = 10000        # what-if limit; Claude Code's own default is 30,000 characters (`bashOutputMaxChars`)
+INLINE_RANGE = (4000, 128000)       # the values Claude Code accepts for that setting
+PREVIEW_CHARS = 2000        # a longer result goes to a file, and this much of it stays in the context
+COMPARE_MIN_REQUESTS = 100  # smaller groups are listed but not compared
+_TAKE = re.compile(r"\b(?:head|tail)\s+(?:-n\s*)?-?(\d+)\b|-(?:First|Last|TotalCount|Tail)\s+(\d+)\b", re.I)
+_SED = re.compile(r"\bsed\s+-n\s+(?:'([^']*)'|\"([^\"]*)\"|(\S+))")
+_SED_LINES = re.compile(r"(\d+)(?:,(\d+))?p")
+_LONE_TAKE = re.compile(r"\s*(?:head|tail|sed\s+-n|Get-Content|gc)\s[^|;&<>\n]*$", re.I)
+
+
+def lines_asked(cmd):
+    """Lines that a command asks for by number (head, tail, sed -n, -First, -TotalCount), and how many such ranges."""
+    n = [int(a or b) for a, b in _TAKE.findall(cmd)]
+    for script in _SED.findall(cmd):
+        n += [int(b or a) - int(a) + 1 for a, b in _SED_LINES.findall("".join(script))]
+    n = [x for x in n if 0 < x < 1000000]
+    return sum(n), len(n)
+
+
+def result_groups(root, days=0, by_version=False):
+    """{(Claude Code version or "", model, effort, "main" or "sub"): counts and sizes}. Every request and every
+    result counts once, also when a resumed session repeats it. No command text and no output text is kept."""
+    import datetime
+    import time as _t
+    since = (datetime.datetime.fromtimestamp(_t.time() - days * 86400, datetime.timezone.utc)
+             .strftime("%Y-%m-%dT%H:%M:%S") if days else "")
+    groups, seen, files = {}, set(), 0
+    for f in sorted(Path(root).rglob("*.jsonl")):
+        if days and f.stat().st_mtime < _t.time() - days * 86400:
+            continue
+        files += 1
+        uses = {}
+        with open(f, encoding="utf-8", errors="replace") as fh:
+            for ln in fh:
+                if '"assistant"' not in ln and '"tool_result"' not in ln:
+                    continue
+                try:
+                    rec = json.loads(ln)
+                except ValueError:
+                    continue
+                msg = rec.get("message") if isinstance(rec, dict) else None
+                if not isinstance(msg, dict) or str(rec.get("timestamp") or "~") < since:
+                    continue
+                content = msg.get("content") if isinstance(msg.get("content"), list) else []
+                if rec.get("type") == "assistant":
+                    model = msg.get("model") or "?"
+                    if model == "<synthetic>":
+                        continue
+                    key = (str(rec.get("version") or "?") if by_version else "", model, str(rec.get("effort") or "?"),
+                           "sub" if rec.get("isSidechain") or "subagents" in f.parts else "main")
+                    g = groups.setdefault(key, {"requests": 0, "chars": 0, "shell": [], "asked": [], "lone": []})
+                    req = rec.get("requestId") or msg.get("id")
+                    if req not in seen:
+                        seen.add(req)
+                        g["requests"] += 1
+                    for c in content:
+                        if isinstance(c, dict) and c.get("type") == "tool_use" and c.get("id") not in seen:
+                            inp = c.get("input") if isinstance(c.get("input"), dict) else {}
+                            uses[c.get("id")] = (g, c.get("name"), str(inp.get("command") or ""))
+                    continue
+                for c in content:
+                    hit = uses.pop(c.get("tool_use_id"), None) if isinstance(c, dict) else None
+                    if not hit:
+                        continue
+                    seen.add(c["tool_use_id"])
+                    g, name, cmd = hit
+                    text = _content_text(c.get("content"))
+                    g["chars"] += len(text)
+                    if name not in ("Bash", "PowerShell"):
+                        continue
+                    g["shell"].append(len(text))
+                    asked, ranges = lines_asked(cmd)
+                    if ranges:
+                        g["asked"].append(asked)
+                    if ranges == 1 and _LONE_TAKE.match(cmd) and not c.get("is_error"):
+                        g["lone"].append((len(text.splitlines()) or 1) / asked)
+    return groups, files
+
+
+def _middle(values):
+    s = sorted(values)
+    n = len(s)
+    return None if not n else s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+
+
+def result_stats(g, limit=INLINE_LIMIT):
+    s = sorted(g["shell"])
+    total = sum(s)
+    over = [x for x in s if x > limit]
+    return {"requests": g["requests"], "chars_per_request": round(g["chars"] / max(1, g["requests"])),
+            "shell_calls": len(s), "median": round(_middle(s) or 0), "mean": round(total / len(s)) if s else 0,
+            "p90": s[min(len(s) - 1, int(0.9 * len(s)))] if s else 0,
+            "lines_asked": round(sum(g["asked"]) / len(g["asked"])) if g["asked"] else None,
+            "over_limit_pct": round(100 * len(over) / len(s)) if s else 0,
+            "kept_out_pct": round(100 * sum(x - PREVIEW_CHARS for x in over) / total) if total else 0}
+
+
+def _numbers(name):
+    return [int(x) for x in re.findall(r"\d+", name)]
+
+
+def result_pairs(rows, by_version=False):
+    """(newer key, older key) for groups that differ only in the model's version, or only in the version of Claude
+    Code. Effort and main or subagent must match: a changed effort looks just like a changed model."""
+    same = defaultdict(list)
+    for key, r in rows.items():
+        if r["requests"] >= COMPARE_MIN_REQUESTS:
+            version, model, effort, where = key
+            family = (model_key(model) or model).split("-")[0]
+            same[(model if by_version else family, effort, where)].append(
+                (_numbers(version) if by_version else _numbers(model_key(model) or ""), key))
+    pairs = []
+    for group in same.values():
+        group.sort()
+        if len(group) > 1 and group[-1][0] != group[-2][0]:
+            pairs.append((group[-1][1], group[-2][1]))
+    return sorted(pairs, key=lambda p: -rows[p[0]]["requests"])
+
+
+def cmd_results(a):
+    root = Path(a.root) if a.root else Path.home() / ".claude" / "projects"
+    if not root.is_dir():
+        sys.exit("no transcripts under %s" % root)
+    if not INLINE_RANGE[0] <= a.limit <= INLINE_RANGE[1]:
+        out("--limit must lie between %d and %d, the values Claude Code accepts" % INLINE_RANGE)
+        return 2
+    by_version = a.by == "version"
+    groups, files = result_groups(root, a.days, by_version)
+    rows = {k: result_stats(g, a.limit) for k, g in groups.items()}
+    lone = [x for g in groups.values() for x in g["lone"]]
+    order = sorted(rows, key=(lambda k: (_numbers(k[0]), rows[k]["requests"])) if by_version
+                   else lambda k: rows[k]["requests"], reverse=True)[:a.top]
+    pairs = [p for p in result_pairs(rows, by_version) if rows[p[1]]["chars_per_request"]]
+    ratio = lambda p: rows[p[0]]["chars_per_request"] / rows[p[1]]["chars_per_request"]
+    name = lambda k: " ".join(x for x in (k[0], k[1]) if x)
+    if a.json:
+        out(json.dumps({"days": a.days, "transcripts": files, "limit": a.limit,
+                        "groups": [{"version": k[0] or None, "model": k[1], "effort": k[2], "where": k[3], **rows[k]}
+                                   for k in order],
+                        "pairs": [{"newer": name(n), "older": name(o), "effort": n[2], "where": n[3],
+                                   "ratio": round(ratio((n, o)), 2)} for n, o in pairs],
+                        "received_of_asked": round(_middle(lone), 2) if lone else None, "lone_reads": len(lone)},
+                       indent=1))
+        return 0
+    if not order:
+        out("no requests found")
+        return 0
+    out("tool output by model and effort, %s, %d transcripts; sizes in characters" % (
+        "last %d days" % a.days if a.days else "all days", files))
+    w = max(len(name(k)) for k in order)
+    head = "%-*s  %-7s %-5s %9s %12s | %11s %7s %7s %7s %12s %9s"
+    out(head % (w, "model", "effort", "where", "requests", "per request", "shell calls", "median", "mean", "p90",
+                "lines asked", "kept out"))
+    for k in order:
+        r = rows[k]
+        out(head % (w, name(k), k[2], k[3], r["requests"], r["chars_per_request"], r["shell_calls"], r["median"],
+                    r["mean"], r["p90"], "-" if r["lines_asked"] is None else r["lines_asked"],
+                    "%d%%" % r["kept_out_pct"]))
+    for n, o in pairs[:4]:
+        r, q = rows[n], rows[o]
+        asks = ("; a shell command asks for %d lines against %d" % (r["lines_asked"], q["lines_asked"])
+                if r["lines_asked"] and q["lines_asked"] else "")
+        out("%s takes in %.1fx the tool text per request of %s (%s effort, %s): %d against %d%s" % (
+            name(n), ratio((n, o)), name(o), n[2], "main session" if n[3] == "main" else "subagents",
+            r["chars_per_request"], q["chars_per_request"], asks))
+    if len(lone) >= 5:
+        m = _middle(lone)
+        out("a command that only reads a range got %.2f of the lines it asked for (median of %d calls): %s" % (
+            m, len(lone), "the output arrives whole, so its size is the agent's choice" if m >= 0.9
+            else "the output is cut on the way, or the files are shorter than the range"))
+    out("kept out: the share of shell text that an inline limit of %d characters would have left in a file "
+        "(`bashOutputMaxChars`). An upper bound: a result that the agent opens again comes back" % a.limit)
+    return 0
+
+
 # ---------------------------------------------------------------- changed
 
 def _snap_root(arg):
@@ -410,12 +597,18 @@ def load_events(path, text=False):
     with text=True also ('text', {}) for each non-empty assistant text block and ('user_text', {}) for each
     user message with text (not a tool result)."""
     seen_req, seen_block = set(), set()
+    compacted, sent = False, None
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
                 rec = json.loads(line)
             except ValueError:
                 continue
+            if isinstance(rec, dict) and rec.get("subtype") == "compact_boundary":
+                compacted = True    # the next request starts over from the summary
+                continue
+            if isinstance(rec, dict) and rec.get("type") in ("user", "attachment", "api-request"):
+                sent = rec.get("timestamp") or sent     # what the next request carries: it goes out right after
             if isinstance(rec, dict) and str(rec.get("type", "")).startswith(_COPILOT_PREFIXES):
                 ev = _copilot_event(rec, seen_block)
                 if ev:
@@ -427,7 +620,8 @@ def load_events(path, text=False):
             req = rec.get("requestId") or msg.get("id")
             if msg.get("usage") and rec.get("type") == "assistant" and (not req or req not in seen_req):
                 seen_req.add(req)   # one response spans several lines that repeat its usage
-                yield "usage", dict(msg["usage"], _ts=rec.get("timestamp"))
+                yield "usage", dict(msg["usage"], _ts=sent or rec.get("timestamp"), _compacted=compacted)
+                compacted, sent = False, None
             content = msg.get("content")
             if text and rec.get("type") == "user" and not rec.get("isMeta") and (
                     (isinstance(content, str) and content.strip()) or (isinstance(content, list) and any(
@@ -564,11 +758,24 @@ def score(path):
             last_fail[key] = i
     # a sink is paid again as cache read on every later turn until compaction or /clear
     sinks = [s + (s[1] * max(0, turn - at_turn.get(s[2], turn)),) for s in sinks]
-    for req, w, gap in cache_busts(path):   # a bust is paid once, as cache write; nothing carried
-        idle = ("after %s idle" % _dur(gap)) if gap is not None else "idle gap unknown"
-        sinks.append(("cache-bust", w, req, "request %d re-wrote %d cache tokens %s" % (req, w, idle),
-                      "a pause over the cache TTL (5m, or 1h) re-writes the whole prefix: finish or hand off "
-                      "before a long break, or keep breaks under the TTL", 0))
+    for req, w, gap, cause, ttl in cache_busts(path):   # a bust is paid once, as cache write; nothing carried
+        what = "request %d re-wrote %d cache tokens " % (req, w)
+        if cause == "compaction":
+            sinks.append((cause, w, req, what + "after a compaction", "the price of compacting, no pause: hand "
+                          "off before the context fills, and keep big outputs out of it", 0))
+            continue
+        if cause == "tools":
+            what, fix = what + "right after ToolSearch", ("a tool load can change the start of the prompt: "
+                "load what you need in the first turns, in one select:a,b,c call")
+        elif cause == "change":
+            what, fix = what + "only %s after the last one" % _dur(gap), ("too short a gap for the cache to "
+                "expire: the model, the tools or the system prompt changed; change them at the start or not at all")
+        else:
+            what += ("after %s idle" % _dur(gap)) if gap is not None else "idle gap unknown"
+            fix = "a pause over the cache TTL (%s from request to request) re-writes the whole prefix: %s" % (
+                ("1h", "finish or hand off before a long break") if ttl > CACHE_TTL else
+                ("5m", "wait for a slow tool in slices under 5 minutes, or hand off before a long break"))
+        sinks.append(("cache-bust", w, req, what, fix, 0))
     return sinks, usage, n
 
 
@@ -580,6 +787,8 @@ def _dur(s):
 # harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
 # Cache hit rate, TTL split and cache-bust detection: idea from cache-kit (kitaekatt/plugins-kit, MIT), written fresh.
 CACHE_BUST_SHARE = 0.5      # after the first request, a cache write above this share of the request's input is a bust
+CACHE_KEPT_SHARE = 0.9      # unless this share of the last request's input was read back: then the write is new text
+CACHE_TTL = 300             # seconds a cache lives from the last request that used it; 3600 when written for an hour
 
 
 def _ts_seconds(ts):
@@ -591,19 +800,30 @@ def _ts_seconds(ts):
 
 
 def cache_busts(path):
-    """Requests (after the first) that re-wrote most of the cache: (request no., write tokens, idle gap s)."""
-    busts, prev, req = [], None, 0
+    """Requests (after the first) that lost the cache: (request no., write tokens, gap s, cause, cache lifetime s).
+    The cause is compaction, pause (sent later than the lifetime after the last request), tools (a ToolSearch
+    call came right before) or change. Times are when a request was sent: an answer is stamped when it is done."""
+    busts, prev, before, req, tools, compacted, ttl = [], None, 0, 0, False, False, CACHE_TTL
     for k, d in load_events(path):
+        if k == "use" and d["name"] == "ToolSearch":
+            tools = True
         if k != "usage":
             continue
         req += 1
+        compacted = compacted or bool(d.get("_compacted"))
+        w, kept = (int(d.get("cache_%s_input_tokens" % x) or 0) for x in ("creation", "read"))
+        sent = w + int(d.get("input_tokens") or 0) + kept
+        if not sent:
+            continue    # an error or limit notice, not a request: it touched no cache
         t = _ts_seconds(d.get("_ts")) if d.get("_ts") else None
         gap = int(t - prev) if t is not None and prev is not None else None
         prev = t if t is not None else prev
-        w = int(d.get("cache_creation_input_tokens") or 0)
-        sent = w + int(d.get("input_tokens") or 0) + int(d.get("cache_read_input_tokens") or 0)
-        if req > 1 and sent and w > CACHE_BUST_SHARE * sent:
-            busts.append((req, w, gap))
+        if before and w > CACHE_BUST_SHARE * sent and (compacted or kept < CACHE_KEPT_SHARE * before):
+            busts.append((req, w, gap, "compaction" if compacted else "pause" if gap is None or gap >= ttl else
+                          "tools" if tools else "change", ttl))
+        if w:
+            ttl = 3600 if (d.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") else CACHE_TTL
+        before, tools, compacted = sent, False, False
     return busts
 
 
@@ -708,7 +928,7 @@ def cache_line(usage):
                                                       usage["cache_write_1h"], usage["cache_write_5m"])
 
 
-LONG_CONTEXT = 400000       # requests above this context size cost more per token on long-context pricing
+LONG_CONTEXT = 400000       # where Claude Code compacts by default on a 1M model; the price per token does not change
 
 
 def context_sizes(path):
@@ -841,7 +1061,8 @@ def cmd_score(a):
         out("no sinks found")
         return 0
     out("estimated avoidable ~%d tokens entered context; carried on later turns as ~%d cache-read tokens "
-        "(billed at 0.1x input or less: 0.05x Opus and Sonnet 5.5, 0.025x Fable 5.x)" % (total_waste, carried))
+        "(billed at 0.1x input or less: 0.05x Opus and Sonnet 5.5 and 5.6, 0.025x Fable 5.1 and 5.2)"
+        % (total_waste, carried))
     for k, t in by_kind.most_common():
         out("  %-22s ~%d" % (k, t))
     out("top sinks:")
@@ -997,8 +1218,8 @@ def cmd_skill(a):
     out("always = name + description, paid by every session where the skill is listed")
     for r in reps:
         if r["images"]:
-            out("%s: on-demand includes %d image(s), ~%d tokens by pixel size (width x height / %d)"
-                % (r["skill"], r["images"], r["image_tokens"], IMAGE_PX_PER_TOKEN))
+            out("%s: on-demand includes %d image(s), ~%d tokens by pixel size (one per %d x %d pixels, at most %d each)"
+                % (r["skill"], r["images"], r["image_tokens"], IMAGE_PATCH, IMAGE_PATCH, IMAGE_CAP))
     # the same finding in 3+ skills folds into one line, so it cannot bury the rest (T-20261117-5)
     groups = {}
     for r in reps:
@@ -1103,8 +1324,8 @@ def cmd_hook(a):
         est = image_tokens(fp) if str(fp).lower().endswith(IMAGE_EXT) else None
         if est is not None:     # an image costs by its pixels; searching it or reading a range makes no sense
             if est > IMAGE_WARN_TOKENS:
-                msg = ("tokenwright: %s is an image of ~%d tokens (width x height / %d). If a smaller copy "
-                       "or a crop shows what you need, read that instead." % (fp, est, IMAGE_PX_PER_TOKEN))
+                msg = ("tokenwright: %s is an image of ~%d tokens (one per %d x %d pixels). If a smaller copy "
+                       "or a crop shows what you need, read that instead." % (fp, est, IMAGE_PATCH, IMAGE_PATCH))
         elif size > BIG_FILE_LINES * 60:
             msg = ("tokenwright: %s is ~%d tokens. If you need a few lines, Grep -n for them and Read with "
                    "offset/limit instead." % (fp, tokens(size)))
@@ -1359,19 +1580,31 @@ def cmd_crush(a):
 
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 # Cross-session usage rollup: idea from chronicle-stats and ai-credits-breakdown (github/awesome-copilot, MIT),
-# written fresh for Claude Code transcripts. Prices are list prices per million tokens (estimates, not a bill).
-PRICES = (("opus-4-1", 15, 75), ("opus-4-2025", 15, 75), ("claude-3-opus", 15, 75), ("opus", 5, 25),
-          ("sonnet", 3, 15), ("haiku-3", 0.25, 1.25), ("haiku", 1, 5))
-CACHE_READ_X, CACHE_5M_X, CACHE_1H_X = 0.1, 1.25, 2.0
+# written fresh for Claude Code transcripts.
+# List prices in dollars per million tokens: input, output, and the share of the input price that a cache read costs.
+# Read 2026-12-22 from https://platform.claude.com/docs/en/about-claude/pricing. Estimates, not a bill. A model that
+# is not listed stays unpriced: a guessed price for a new model goes wrong without a sign.
+PRICES = {
+    "fable-5-2": (8, 40, 0.025), "mythos-5-2": (8, 40, 0.025),
+    "fable-5-1": (10, 50, 0.025), "mythos-5-1": (10, 50, 0.025), "fable-5": (10, 50, 0.1), "mythos-5": (10, 50, 0.1),
+    "opus-5-6": (4, 20, 0.05), "opus-5-5": (4, 20, 0.05), "opus-5": (5, 25, 0.1), "opus-4-8": (5, 25, 0.1),
+    "opus-4-7": (5, 25, 0.1), "opus-4-6": (5, 25, 0.1), "opus-4-5": (5, 25, 0.1), "opus-4-1": (15, 75, 0.1),
+    "opus-4": (15, 75, 0.1),
+    "sonnet-5-6": (2, 10, 0.05), "sonnet-5-5": (2, 10, 0.05), "sonnet-5": (2, 10, 0.1), "sonnet-4-6": (3, 15, 0.1),
+    "sonnet-4-5": (3, 15, 0.1), "sonnet-4": (3, 15, 0.1),
+    "haiku-5-5": (0.1, 0.5, 0.1), "haiku-4-5": (1, 5, 0.1),
+}
+LONG_PROMPT = {"haiku-5-5": (100000, 0.5, 2.5)}     # a prompt over this many tokens: input and output price
+FAST_X = 2                  # fast mode doubles both prices on every model that offers it
+CACHE_5M_X, CACHE_1H_X = 1.25, 2.0
+_MODEL_NAME = re.compile(r"(fable|mythos|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?!\d)")
 REUSED_SHARE = 0.5          # a call whose input is at least this share cache read reused the prompt cache
 
 
-def _price(model):
-    m = (model or "").lower()
-    for key, pin, pout in PRICES:
-        if key in m:
-            return pin, pout
-    return None
+def model_key(model):
+    """The family and version in a model id, dates and prefixes dropped: claude-opus-4-5-20251101 -> opus-4-5."""
+    m = _MODEL_NAME.search((model or "").lower())
+    return "-".join(x for x in m.groups() if x) if m else None
 
 
 def usage_calls(root, since=None, project=None):
@@ -1417,16 +1650,20 @@ def usage_calls(root, since=None, project=None):
                 w1h = min(int(cc.get("ephemeral_1h_input_tokens") or 0), w)
                 yield {"day": day, "model": model, "project": proj, "session": session,
                        "fresh": int(u.get("input_tokens") or 0), "out": int(u.get("output_tokens") or 0),
-                       "read": int(u.get("cache_read_input_tokens") or 0), "w5m": w - w1h, "w1h": w1h}
+                       "read": int(u.get("cache_read_input_tokens") or 0), "w5m": w - w1h, "w1h": w1h,
+                       "fast": u.get("speed") == "fast"}
 
 
 def call_cost(c):
-    p = _price(c["model"])
-    if not p:
+    key = model_key(c["model"])
+    if key not in PRICES:
         return None
-    pin, pout = p
-    return (c["fresh"] * pin + c["out"] * pout + c["read"] * pin * CACHE_READ_X
-            + c["w5m"] * pin * CACHE_5M_X + c["w1h"] * pin * CACHE_1H_X) / 1e6
+    pin, pout, read_x = PRICES[key]
+    if key in LONG_PROMPT and c["fresh"] + c["read"] + c["w5m"] + c["w1h"] > LONG_PROMPT[key][0]:
+        pin, pout = LONG_PROMPT[key][1:]
+    x = FAST_X if c.get("fast") else 1
+    return x * (c["fresh"] * pin + c["out"] * pout + c["read"] * pin * read_x
+                + c["w5m"] * pin * CACHE_5M_X + c["w1h"] * pin * CACHE_1H_X) / 1e6
 
 
 def cache_state(c):
@@ -1716,6 +1953,16 @@ def main(argv=None):
     s.add_argument("--rows", action="store_true", help="one line per session")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_audit)
+    s = sub.add_parser("results", help="tool output per request by model and effort: growth, lines asked, a lower limit")
+    s.add_argument("--days", type=int, default=30, help="only the last N days (0: all; default 30)")
+    s.add_argument("--by", choices=("model", "version"), default="model",
+                   help="version: also split by the version of Claude Code")
+    s.add_argument("--limit", type=int, default=INLINE_LIMIT, metavar="CHARS",
+                   help="inline limit for the kept-out column (default %d)" % INLINE_LIMIT)
+    s.add_argument("--top", type=int, default=15, help="print at most N groups")
+    s.add_argument("--root", help="transcript folder (default ~/.claude/projects)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_results)
     s = sub.add_parser("crush", help="triage view of big JSON/log output; full copy saved to disk")
     s.add_argument("file", nargs="?", help="file to read (default stdin)")
     s.add_argument("--keep-head", type=int, default=3)
