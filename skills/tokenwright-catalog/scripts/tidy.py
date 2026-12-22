@@ -42,7 +42,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.37"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.38"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -201,11 +201,17 @@ def synced_roots(project=None):
     """Plugins and skills synced from a claude.ai account, which Claude Code lists as well: [(plugin, skills_glob)].
     plugins/synced/ACCOUNT/manifest.json names each plugin and its current folder (NAME, or NAME~gN); older ones stay
     beside it. skills/synced/ACCOUNT/ holds single skills, listed as anthropic-skills:NAME unless a synced plugin has
-    the skill. NAME@synced set to false turns a plugin off, and an enabled installed plugin of that name wins."""
+    the skill. NAME@synced set to false turns a plugin off, and an enabled installed plugin of that name wins. ACCOUNT is
+    ORGANIZATION_ACCOUNT; of several, only the one signed in is read, when ~/.claude.json names it."""
+    who = read_json(claude_json(), {})
+    who = who.get("oauthAccount") if isinstance(who, dict) else None
+    who = "%s_%s" % (who.get("organizationUuid"), who.get("accountUuid")) if isinstance(who, dict) else "*"
+    plug_dir, skill_dir = (os.path.join(b, who if os.path.isdir(os.path.join(b, who)) else "*")
+                           for b in (os.path.join(claude_dir(), kind, "synced") for kind in ("plugins", "skills")))
     enabled = (read_json(os.path.join(claude_dir(), "settings.json"), {}) or {}).get("enabledPlugins") or {}
     taken = {p for p, _ in claude_plugin_roots(project)}
     out, have = [], set()
-    for man in sorted(glob.glob(os.path.join(claude_dir(), "plugins", "synced", "*", "manifest.json"))):
+    for man in sorted(glob.glob(os.path.join(plug_dir, "manifest.json"))):
         rows = (read_json(man, {}) or {}).get("plugins")
         for row in rows if isinstance(rows, list) else []:
             if not isinstance(row, dict) or not row.get("name") or not isinstance(row["name"], str):
@@ -225,7 +231,7 @@ def synced_roots(project=None):
             taken.add(plugin)
             out.append((plugin, os.path.join(folder, "skills", "*", "SKILL.md")))
             have.update(os.path.basename(os.path.dirname(f)) for f in glob.glob(out[-1][1]))
-    for f in sorted(glob.glob(os.path.join(claude_dir(), "skills", "synced", "*", "*", "SKILL.md"))):
+    for f in sorted(glob.glob(os.path.join(skill_dir, "*", "SKILL.md"))):
         name = os.path.basename(os.path.dirname(f))
         if name not in have:
             have.add(name)
@@ -255,11 +261,15 @@ def managed_copy(path):
 
 def project_dirs(project):
     """The project folder and its parents up to the repository root (all of them outside a repository): Claude Code
-    reads .claude/skills in each."""
+    reads .claude/skills in each. A linked worktree that has none at its root gets those of the main checkout."""
     out, d = [], os.path.abspath(project)
     while True:
         out.append(d)
-        if os.path.exists(os.path.join(d, ".git")) or os.path.dirname(d) == d:
+        git = os.path.join(d, ".git")
+        if os.path.exists(git) or os.path.dirname(d) == d:
+            main = re.match(r"gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]", read_text(git))
+            if main and not os.path.isdir(os.path.join(d, ".claude", "skills")):
+                out.append(os.path.normpath(os.path.join(d, main.group(1))))
             return out
         d = os.path.dirname(d)
 
@@ -1534,7 +1544,7 @@ def _loadable(project=None):
         cached = re.match(r"(?i)(.*[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/][^\\/]+[\\/])", d)
         files.setdefault(_slashes("/" + os.path.basename(d))[1:], []).append((_slashes(cached.group(1) if cached else d + os.sep), sid))
 
-    for s in scan("claude", project):
+    for s in sorted(scan("claude", project), key=lambda s: (bool(s["plugin"]), s["synced"])):  # a bare name means the local skill
         add(s["id"], s["name"], s["path"])
     for plugin, g in claude_plugin_roots(project, include_disabled=True):
         for f in sorted(glob.glob(g)):
@@ -1546,26 +1556,33 @@ def _loadable(project=None):
 
 
 def loaded_together(days, project=None):
-    """Which skills of different plugins were in one context: ({(id, id): contexts}, contexts read). A transcript file is
-    one context, a subagent's its own. Loaded means the Skill tool, a typed /name, or the SKILL.md shown by Read or a
-    shell command. Skills of one plugin are left out (made to work together), and so are eval and script runs."""
+    """Which skills of different plugins were in one context: ({(id, id): sessions}, sessions read). A transcript file is
+    one session, a subagent's its own. Loaded means the Skill tool, a typed /name, or the SKILL.md shown by Read or a
+    shell command. A compaction ends a context: Claude Code then puts invoked skills back, but of a file that was shown
+    only the path. Skills of one plugin are left out (made to work together), and so are eval and script runs."""
     names, files = _loadable(project)
     pairs, n = {}, 0
     for f in _recent(os.path.join(claude_dir(), "projects", "**", "*.jsonl"), days):
-        got = set()
+        spans = [set()]
         try:
             with open(f, "r", encoding="utf-8", errors="replace") as fh:
                 first = [ln for _, ln in zip(range(80), fh)]
                 if headless_session(first):
                     continue
                 for line in itertools.chain(first, fh):
-                    if "<command-name>" not in line and ('"tool_use"' not in line or not ('"Skill"' in line or "SKILL.md" in line)):
+                    if not ('"tool_use"' in line and ('"Skill"' in line or "SKILL.md" in line)) and not any(
+                            w in line for w in ("<command-name>", '"compact_boundary"', '"invoked_skills"')):
                         continue
                     try:
                         o = json.loads(line)
                         content = (o.get("message") or {}).get("content")
+                        back = (o.get("attachment") or {}).get("skills")
                     except (ValueError, AttributeError):
                         continue
+                    if o.get("subtype") == "compact_boundary":
+                        spans.append(set())
+                    got = spans[-1]
+                    got.update(names.get(str(s.get("name"))) for s in (back if isinstance(back, list) else []) if isinstance(s, dict))
                     if isinstance(content, str):
                         content = [{"type": "text", "text": content}]
                     for c in content if isinstance(content, list) else []:
@@ -1584,11 +1601,9 @@ def loaded_together(days, project=None):
         except OSError:
             continue
         n += 1
-        ids = sorted(got - {None})
-        for i, x in enumerate(ids):
-            for y in ids[i + 1:]:
-                if ":" not in x or ":" not in y or x.split(":")[0] != y.split(":")[0]:
-                    pairs[x, y] = pairs.get((x, y), 0) + 1
+        for x, y in {p for s in spans for p in itertools.combinations(sorted(s - {None}), 2)}:
+            if ":" not in x or ":" not in y or x.split(":")[0] != y.split(":")[0]:
+                pairs[x, y] = pairs.get((x, y), 0) + 1
     return pairs, n
 
 
@@ -2427,7 +2442,7 @@ def main(argv=None):
     pc.add_argument("--heads", action="store_true", help="with --json, return {pairs, name_heads}")
     pc.add_argument("--stability", metavar="PAIRS_JSON", help="route each original and paraphrased prompt; report stable, correct, ties")
     pc.add_argument("--scorer", default="overlap", choices=["overlap", "idf"], help="with --stability: word share, or IDF-weighted share")
-    pc.add_argument("--together", action="store_true", help="skills of different plugins that were loaded into one context, from transcripts")
+    pc.add_argument("--together", action="store_true", help="skills of different plugins that were loaded into one context, from Claude Code transcripts")
     pc.add_argument("--days", type=int, default=30, help="with --together: how far back")
     pc.add_argument("--min", type=int, default=2, help="with --together: contexts a pair must share")
     pc.set_defaults(fn=lambda a: cmd_stability(a) if a.stability else cmd_together(a) if a.together else cmd_conflicts(a))
@@ -2498,4 +2513,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):  # a Windows pipe defaults to a code page that lacks many letters of names and paths
+        stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

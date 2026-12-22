@@ -155,6 +155,20 @@ class TestSynced(Base):
             write(p, json.dumps({"plugins": [{"name": "planner", "generation": gen}]}))
             self.assertEqual([s["desc"].endswith(want) for s in tidy.scan("claude", self.proj) if s["id"] == "planner:planner"], [True])
 
+    def test_another_accounts_folder_is_left_out_when_the_signed_in_one_is_known(self):
+        base = os.path.join(self.home, ".claude", "skills", "synced")
+        skill(os.path.join(base, "org2_me"), "other", FEED + " Another organization.")
+        ids = lambda: [s["id"] for s in tidy.scan("claude", self.proj)]
+        write(os.path.join(self.home, ".claude.json"), json.dumps({"oauthAccount": {"organizationUuid": "org1", "accountUuid": "me"}}))
+        self.assertIn("anthropic-skills:other", ids())  # no folder has the name of this account: take what is there
+        os.rename(os.path.join(base, "acct"), os.path.join(base, "org1_me"))
+        self.assertNotIn("anthropic-skills:other", ids())
+        self.assertIn("anthropic-skills:pdf", ids())
+        self.assertIn("planner:planner", ids())
+        for odd in ("[]", '{"oauthAccount": null}', '{"oauthAccount": "me"}'):
+            write(os.path.join(self.home, ".claude.json"), odd)
+            self.assertIn("anthropic-skills:other", ids())
+
     def test_a_plugin_that_starts_off_is_listed_once_a_setting_turns_it_on(self):
         p = os.path.join(self.home, ".claude", "settings.json")
         cur = tidy.read_json(p, {})
@@ -295,6 +309,26 @@ class TestTogether(Base):
         transcript(self.home, "s1", ("Skill", {"skill": "graph"}), ("Skill", {"skill": "feed-scan"}))
         self.assertEqual(self.pairs("--min", "1"), [("feed-scan", "graph-windows", 1)])
 
+    def test_a_bare_name_means_the_local_skill_not_its_synced_copy(self):
+        skill(os.path.join(self.home, ".claude", "skills", "synced", "acct"), "painter", PAINT + " Synced.")
+        for n in ("painter", "anthropic-skills:painter"):
+            with self.subTest(n):
+                transcript(self.home, "s1", ("Skill", {"skill": n}), ("Skill", {"skill": "feed-scan"}))
+                self.assertEqual(self.pairs("--min", "1"), [tuple(sorted((n, "feed-scan"))) + (1,)])
+
+    def test_a_compaction_ends_a_context_and_only_skills_put_back_stay(self):
+        call = lambda n: {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": n}}]}}
+        cut = {"type": "system", "subtype": "compact_boundary"}
+        back = {"type": "attachment", "attachment": {"type": "invoked_skills", "skills": [{"name": "feed-scan", "content": "x"}, None]}}
+        both = [("feed-scan", "painter", 1)]
+        for first, want in (([cut], []),  # the text of feed-scan is gone when painter comes
+                            ([cut, back], both),  # Claude Code puts skills loaded with the Skill tool back
+                            ([call("painter"), cut, back], both),  # twice in one session counts once
+                            ([dict(cut, subtype="note", content="compact_boundary")], both)):
+            with self.subTest(first):
+                transcript(self.home, "s1", ("Skill", {"skill": "painter"}), first=[call("feed-scan")] + first)
+                self.assertEqual(self.pairs("--min", "1"), want)
+
     def test_leaves_out_siblings_source_folders_and_test_runs(self):
         user = self.user.replace(os.sep, "/")
         transcript(self.home, "s1", ("Skill", {"skill": "duo:duo-one"}), ("Skill", {"skill": "duo:duo-two"}))  # one plugin, made to work together
@@ -318,6 +352,17 @@ class TestTogether(Base):
         self.assertIn("references/rules.md", text)
 
 
+class TestConsole(Base):
+    def test_names_outside_the_code_page_print(self):
+        name = "\u043f\u0440\u043e\u0431\u0430"  # a Windows pipe defaults to cp1252, which has no Cyrillic
+        skill(self.user, name, FEED)
+        for extra in ([], ["--json"]):
+            r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "tidy.py"), "scan", "--project", self.proj] + extra,
+                               env=dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0"), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+            self.assertIn(name, r.stdout.decode("utf-8"))
+
+
 class TestParentFolders(Base):
     def test_project_skills_are_read_from_parent_folders_up_to_the_repository_root(self):
         inner = os.path.join(self.proj, "packages", "web")
@@ -329,6 +374,19 @@ class TestParentFolders(Base):
         os.rmdir(os.path.join(self.proj, ".git"))
         write(os.path.join(self.tmp, ".git"), "gitdir: elsewhere")  # a worktree marks its root with a file
         self.assertEqual(names(), ["inner-one", "outside", "root-one"])
+
+    def test_a_worktree_without_project_skills_gets_those_of_the_main_checkout(self):
+        skill(os.path.join(self.proj, ".claude", "skills"), "root-one", FEED)
+        tree = os.path.join(self.tmp, "tree")
+        names = lambda: [s["name"] for s in tidy.scan("claude", os.path.join(tree, "src"))]
+        for main in (self.proj, "../proj"):  # git writes either form
+            write(os.path.join(tree, ".git"), "gitdir: %s/.git/worktrees/tree\n" % main)
+            self.assertEqual(names(), ["root-one"])
+        write(os.path.join(tree, ".git"), "gitdir: ../proj/.git/modules/tree\n")  # a submodule is a repository of its own
+        self.assertEqual(names(), [])
+        write(os.path.join(tree, ".git"), "gitdir: ../proj/.git/worktrees/tree\n")
+        skill(os.path.join(tree, ".claude", "skills"), "own-one", PAINT)
+        self.assertEqual(names(), ["own-one"])
 
 
 class TestLint(Base):
