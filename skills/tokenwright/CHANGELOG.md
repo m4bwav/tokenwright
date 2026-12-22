@@ -2,10 +2,12 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
-### C-20261222-1 · 2026-12-22 · score says why the cache was lost
+### C-20261222-1 · 2026-12-22 · score says why the cache was lost (0.4.39)
 - because: every re-written cache was called an idle wait. In the 600 newest transcripts here, 137 of 313 were not: 100 followed a compaction, 35 a `ToolSearch` call, 2 some other change. Six more lines were false alarms, where a big result met a small context and nothing was lost.
 - files: scripts/tw.py, references/levers.md, tests
 - `cache_busts` returns the cause. A compaction is its own sink, `compaction`; the other three stay `cache-bust`, each with its own fix. Error and limit notices, which carry no usage, no longer count as requests that touched the cache. All other sinks and totals are unchanged on those transcripts.
+- the pause is timed from request to request and against the lifetime the cache was written with (5 minutes or an hour), both read from the transcript. An answer is stamped when it is done, so minutes of thinking had been left out: 2 of 2 "other change" labels in 400 newer transcripts were caches that had simply expired. In 1,700 transcripts 3 of 44,063 requests within the lifetime lost the cache and 345 of 349 beyond it did, nearly all after one slow tool or a wait.
+- the tool-load share is counted over 1,500 transcripts: 63 of 285 `ToolSearch` calls on Opus 5.5, from none to half of them by client version. Opus 5.6 lost none of 93, but nearly all of those ran on one newer client, so model and client cannot be told apart.
 
 ### C-20261219-2 · 2026-12-19 · post nudge dropped; crush prints UTF-8 (0.4.35)
 - because: the owner's runtime-worth verdict (R-20261219-3 in [the prize note](../../ai-docs/research/2026-12-17-runtime-worth-prize.md)): the "trim at the source" note after a big output changed nothing measurable. A piped `tw.py crush` on Windows wrote cp1252, which broke a UTF-8 reader on an em dash.

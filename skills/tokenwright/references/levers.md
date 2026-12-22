@@ -7,9 +7,9 @@ Checked 2026-11-15 against code.claude.com/docs and platform.claude.com/docs. So
 ## The prompt cache decides most of the bill
 
 - Each request re-sends the whole context. The cache matches the start of the request exactly, and a hit is billed at 0.1x input or less (0.05x on Opus and Sonnet 5.5, 0.025x on Fable 5.1 and 5.2).
-- Cache breaks, after which the next turn pays full price for everything: switching model, toggling fast mode, connecting MCP servers or plugins whose tools load up front, the first deferred tool loaded on Opus 5.5 (35 of 59 `ToolSearch` calls re-wrote the context, about 100K tokens each; none of 91 on Opus 5.6), compacting, upgrading Claude Code, a skill whose frontmatter names another model, and old images dropped once a request holds too many. Changing effort keeps the cache on the 5.5 models and Fable 5.1 but breaks it on most others.
-- TTL: a subscription within plan usage gets 1 hour for the main conversation; subagents, forks, compaction, API keys and usage credits get 5 minutes. Settable with `CLAUDE_CODE_PROMPT_CACHE_TTL` and `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`. On the 1-hour TTL a long idle conversation may be compacted (`idleCompaction: false` stops it).
-- Habit: settle model, tools and plugins before a long task, and load the deferred tools it needs in the first turns.
+- Cache breaks (the next turn pays full price): switching model, toggling fast mode, connecting MCP servers or plugins whose tools load up front, loading a deferred tool on Opus 5.5 (63 of 285 `ToolSearch` calls, about 100K tokens each; 0 of 93 on Opus 5.6), compacting, upgrading Claude Code, a skill whose frontmatter names another model, and old images dropped once a request holds too many. Changing effort keeps the cache on the 5.5 models and Fable 5.1 but breaks it on most others.
+- TTL: a subscription within plan usage gets 1 hour for the main conversation; subagents, forks, compaction, API keys and usage credits get 5 minutes. Settable with `CLAUDE_CODE_PROMPT_CACHE_TTL` and `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`. On the 1-hour TTL a long idle conversation may be compacted (`idleCompaction: false` stops it). It runs from request to request, tool time included (3 of 44,063 requests inside it lost the cache, 345 of 349 beyond). On 5 minutes, wait for slow tools in shorter slices: a re-read costs 0.1x, a re-write 1.25x.
+- Habit: settle model, plugins and tools, deferred ones too, before a long task.
 
 ## Rank the fix (leverage)
 
@@ -36,7 +36,7 @@ Checked 2026-11-15 against code.claude.com/docs and platform.claude.com/docs. So
 ## Subagents: a smaller main context, a bigger bill
 
 - They move tokens, not remove them. Anthropic measured single agents at about 4x the tokens of chat, multi-agent research about 15x, Claude Code agent teams about 7x a normal session; all count toward the same limits (R-20261031-10).
-- Each one pays a cold start: its own system prompt, tools and CLAUDE.md, and its first request misses the parent's cache. A fork reuses the parent's prefix and hits the cache. Subagents get a 5-minute cache TTL even on a subscription (`CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` overrides). `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` drops the extra requests that write their progress summaries.
+- Each one pays a cold start: its own system prompt, tools and CLAUDE.md, and its first request misses the parent's cache. A fork reuses the parent's prefix and hits the cache. Its cache lives 5 minutes (TTL above). `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` drops the extra requests that write their progress summaries.
 - They pay on verbose, independent, read-heavy work whose answer is small: test runs, log reads, doc fetches, many-file sweeps, a review not anchored on your reasoning. The main context keeps a 1,000 to 2,000 token conclusion instead of a 50k-token sweep, and a smaller context answers better (context rot, R-20261031-10).
 - They lose on small lookups (a known file, one grep), on coupled sequential work (plan, implement, test share context), on frequent back-and-forth, and when parallel agents must decide consistently. Re-reading what the subagent read pays twice.
 - Brief like a peer: objective, what is ruled out, output format and a length cap. For big results have it write a file and return the path.
