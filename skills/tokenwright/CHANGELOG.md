@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261222-1 · 2026-12-22 · score says why the cache was lost
+- because: every re-written cache was called an idle wait. In the 600 newest transcripts here, 137 of 313 were not: 100 followed a compaction, 35 a `ToolSearch` call, 2 some other change. Six more lines were false alarms, where a big result met a small context and nothing was lost.
+- files: scripts/tw.py, references/levers.md, tests
+- `cache_busts` returns the cause. A compaction is its own sink, `compaction`; the other three stay `cache-bust`, each with its own fix. Error and limit notices, which carry no usage, no longer count as requests that touched the cache. All other sinks and totals are unchanged on those transcripts.
+
 ### C-20261219-2 · 2026-12-19 · post nudge dropped; crush prints UTF-8 (0.4.35)
 - because: the owner's runtime-worth verdict (R-20261219-3 in [the prize note](../../ai-docs/research/2026-12-17-runtime-worth-prize.md)): the "trim at the source" note after a big output changed nothing measurable. A piped `tw.py crush` on Windows wrote cp1252, which broke a UTF-8 reader on an em dash.
 - files: scripts/tw.py, SKILL.md, README, tests

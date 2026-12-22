@@ -410,11 +410,15 @@ def load_events(path, text=False):
     with text=True also ('text', {}) for each non-empty assistant text block and ('user_text', {}) for each
     user message with text (not a tool result)."""
     seen_req, seen_block = set(), set()
+    compacted = False
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
                 rec = json.loads(line)
             except ValueError:
+                continue
+            if isinstance(rec, dict) and rec.get("subtype") == "compact_boundary":
+                compacted = True    # the next request starts over from the summary
                 continue
             if isinstance(rec, dict) and str(rec.get("type", "")).startswith(_COPILOT_PREFIXES):
                 ev = _copilot_event(rec, seen_block)
@@ -427,7 +431,8 @@ def load_events(path, text=False):
             req = rec.get("requestId") or msg.get("id")
             if msg.get("usage") and rec.get("type") == "assistant" and (not req or req not in seen_req):
                 seen_req.add(req)   # one response spans several lines that repeat its usage
-                yield "usage", dict(msg["usage"], _ts=rec.get("timestamp"))
+                yield "usage", dict(msg["usage"], _ts=rec.get("timestamp"), _compacted=compacted)
+                compacted = False
             content = msg.get("content")
             if text and rec.get("type") == "user" and not rec.get("isMeta") and (
                     (isinstance(content, str) and content.strip()) or (isinstance(content, list) and any(
@@ -564,11 +569,23 @@ def score(path):
             last_fail[key] = i
     # a sink is paid again as cache read on every later turn until compaction or /clear
     sinks = [s + (s[1] * max(0, turn - at_turn.get(s[2], turn)),) for s in sinks]
-    for req, w, gap in cache_busts(path):   # a bust is paid once, as cache write; nothing carried
-        idle = ("after %s idle" % _dur(gap)) if gap is not None else "idle gap unknown"
-        sinks.append(("cache-bust", w, req, "request %d re-wrote %d cache tokens %s" % (req, w, idle),
-                      "a pause over the cache TTL (5m, or 1h) re-writes the whole prefix: finish or hand off "
-                      "before a long break, or keep breaks under the TTL", 0))
+    for req, w, gap, cause in cache_busts(path):   # a bust is paid once, as cache write; nothing carried
+        what = "request %d re-wrote %d cache tokens " % (req, w)
+        if cause == "compaction":
+            sinks.append((cause, w, req, what + "after a compaction", "the price of compacting, no pause: hand "
+                          "off before the context fills, and keep big outputs out of it", 0))
+            continue
+        if cause == "tools":
+            what, fix = what + "right after ToolSearch", ("the first tool load can change the start of the "
+                "prompt: load what you need in the first turns, in one select:a,b,c call")
+        elif cause == "change":
+            what, fix = what + "only %s after the last one" % _dur(gap), ("too short a gap for the cache to "
+                "expire: the model, the tools or the system prompt changed; change them at the start or not at all")
+        else:
+            what += ("after %s idle" % _dur(gap)) if gap is not None else "idle gap unknown"
+            fix = ("a pause over the cache TTL (5m, or 1h) re-writes the whole prefix: finish or hand off "
+                   "before a long break, or keep breaks under the TTL")
+        sinks.append(("cache-bust", w, req, what, fix, 0))
     return sinks, usage, n
 
 
@@ -580,6 +597,8 @@ def _dur(s):
 # harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
 # Cache hit rate, TTL split and cache-bust detection: idea from cache-kit (kitaekatt/plugins-kit, MIT), written fresh.
 CACHE_BUST_SHARE = 0.5      # after the first request, a cache write above this share of the request's input is a bust
+CACHE_KEPT_SHARE = 0.9      # unless this share of the last request's input was read back: then the write is new text
+CACHE_TTL = 300             # seconds, the shorter of the two cache lifetimes: a loss after less is no pause
 
 
 def _ts_seconds(ts):
@@ -591,19 +610,28 @@ def _ts_seconds(ts):
 
 
 def cache_busts(path):
-    """Requests (after the first) that re-wrote most of the cache: (request no., write tokens, idle gap s)."""
-    busts, prev, req = [], None, 0
+    """Requests (after the first) that lost the cache: (request no., write tokens, gap s, cause). The cause is
+    compaction, tools (a ToolSearch call came right before), change (a gap under the TTL) or pause."""
+    busts, prev, before, req, tools, compacted = [], None, 0, 0, False, False
     for k, d in load_events(path):
+        if k == "use" and d["name"] == "ToolSearch":
+            tools = True
         if k != "usage":
             continue
         req += 1
+        compacted = compacted or bool(d.get("_compacted"))
+        w, kept = (int(d.get("cache_%s_input_tokens" % x) or 0) for x in ("creation", "read"))
+        sent = w + int(d.get("input_tokens") or 0) + kept
+        if not sent:
+            continue    # an error or limit notice, not a request: it touched no cache
         t = _ts_seconds(d.get("_ts")) if d.get("_ts") else None
         gap = int(t - prev) if t is not None and prev is not None else None
         prev = t if t is not None else prev
-        w = int(d.get("cache_creation_input_tokens") or 0)
-        sent = w + int(d.get("input_tokens") or 0) + int(d.get("cache_read_input_tokens") or 0)
-        if req > 1 and sent and w > CACHE_BUST_SHARE * sent:
-            busts.append((req, w, gap))
+        if before and w > CACHE_BUST_SHARE * sent and (compacted or kept < CACHE_KEPT_SHARE * before):
+            short = gap is not None and gap < CACHE_TTL
+            busts.append((req, w, gap, "compaction" if compacted else
+                          "pause" if not short else "tools" if tools else "change"))
+        before, tools, compacted = sent, False, False
     return busts
 
 

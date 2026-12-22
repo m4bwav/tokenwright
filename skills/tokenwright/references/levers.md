@@ -7,9 +7,9 @@ Checked 2026-11-15 against code.claude.com/docs and platform.claude.com/docs. So
 ## The prompt cache decides most of the bill
 
 - Each request re-sends the whole context. The cache matches the start of the request exactly, and a hit is billed at 0.1x input or less (0.05x on Opus and Sonnet 5.5, 0.025x on Fable 5.1 and 5.2).
-- Cache breaks, after which the next turn pays full price for everything: switching model, toggling fast mode, connecting MCP servers or plugins whose tools load up front, compacting, upgrading Claude Code, a skill whose frontmatter names another model, and old images dropped once a request holds too many. Changing effort keeps the cache on the 5.5 models and Fable 5.1 but breaks it on most others.
+- Cache breaks, after which the next turn pays full price for everything: switching model, toggling fast mode, connecting MCP servers or plugins whose tools load up front, the first deferred tool loaded on Opus 5.5 (35 of 59 `ToolSearch` calls re-wrote the context, about 100K tokens each; none of 91 on Opus 5.6), compacting, upgrading Claude Code, a skill whose frontmatter names another model, and old images dropped once a request holds too many. Changing effort keeps the cache on the 5.5 models and Fable 5.1 but breaks it on most others.
 - TTL: a subscription within plan usage gets 1 hour for the main conversation; subagents, forks, compaction, API keys and usage credits get 5 minutes. Settable with `CLAUDE_CODE_PROMPT_CACHE_TTL` and `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`. On the 1-hour TTL a long idle conversation may be compacted (`idleCompaction: false` stops it).
-- Habit: settle model, tools and plugins before a long task.
+- Habit: settle model, tools and plugins before a long task, and load the deferred tools it needs in the first turns.
 
 ## Rank the fix (leverage)
 
