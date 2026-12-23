@@ -6,6 +6,11 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261222-3 · 2026-12-22 · `park` and `unpark` refuse a damaged settings.json or parked.json (0.4.42)
+- because: with a stray comma in `settings.json`, `unpark` wrote `{}` over it, without a backup and with exit 0. A damaged `parked.json` lost every earlier entry on the next `park`. Idea from https://github.com/MiniMax-AI/Mini-Agent.
+- files: scripts/tidy.py (read_json_to_edit, load_manifest, park_plugin, unpark, merge_skill_overrides, cmd_parked, cmd_offload), references/parking.md (Where things live), ../../tests/test_tidy.py, version fields
+- The command prints `refused: <path> cannot be read as JSON (<where>)` and exits 1 before any folder is moved. A missing file still counts as empty. Seven kinds of damage over ten commands: overwritten in 43 of 70 runs before, in none of 70 now.
+
 ### C-20261222-2 · 2026-12-22 · Version 0.4.40: `budget` shows the list that was really sent; ST027 for headers other agents refuse
 - because: R-20261222-3 (a fifth of the list is not on disk), R-20261222-4 (invalid YAML and long descriptions make other agents drop a skill), R-20261222-5.
 - files: scripts/tidy.py (sent_listing, header_faults, lint, budget, offload), SKILL.md Steps 1 and 3, ../tokenwright-skills/evals (fixture), references/rules.md (ST005, ST027, Other agents), ../tokenwright/SKILL.md and ../tokenwright-skills/SKILL.md (quoted descriptions), ../../tests/test_tidy.py, records.
