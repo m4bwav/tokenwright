@@ -11,8 +11,7 @@ Test runs for [SKILL.md](SKILL.md). Findings are in [RESEARCH.md](RESEARCH.md), 
 - Unseen set for this version, scored once, 483 files, answers fixed before the run. Found by the grep and by outline: JavaScript and TypeScript (three.js, angular/components, react-router; 8,680) 10.4% and 100%; Go (chi; 238) 80.7% and 100%; Rust (clap; 2,175) none and 100%; Python (click; 549) 100% and 100%. Last line right for all but 5. After a third repair (a glob such as `src/*` in JSX text had hidden the rest of the file; the signature of a function could end it) all 11,642 are still found, now with every last line right.
 - 100% is not everything in a file. Functions held by a file-level object (`const api = { get() {} }`) or wrapped in a call (`memoize(() => ...)`) are not listed. Counting those and overload signatures, it finds 98.2% of 8,935 in the JavaScript and TypeScript of that set, and 90.6% of 11,104 on the older set with webpack and cal.com.
 - Before those repairs a `}` inside a template string ended a class early (a webpack class was cut at half its length), deep Python crashed the command, and an empty answer looked like a proof.
-- Size: the listing is 6% (JavaScript, TypeScript) to 12% (Go) of the text of those files; 3 to 15% over all sets.
-- Not run: the eval suite. The skill's description did not change.
+- Size: the listing is 6% (JavaScript, TypeScript) to 12% (Go) of the text of those files; 3 to 15% over all sets. Not run: the eval suite. The skill's description did not change.
 - led to: C-20261223-2.
 
 ### T-20261222-1 · 2026-12-22 · unit tests, planted faults and transcript scans for 0.4.40 · Windows · 156/156

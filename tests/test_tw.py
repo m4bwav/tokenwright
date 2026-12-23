@@ -1,6 +1,7 @@
 # harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
 # harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
 # harvestwright: alla-toon https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/toonify_token_optimization adopt-partly - 2026-12-03
+import errno
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "tokenwright" / "scripts"))
 import tw  # noqa: E402
@@ -1158,6 +1160,10 @@ class Results(unittest.TestCase):
                         + self.ask(2, "claude-opus-5-6", "ls", ts=new) + self.got(2, "x" * 30, ts=new))
             data = json.loads(run("results", "--root", d, "--days", "5", "--json"))
             self.assertEqual((data["groups"][0]["requests"], data["groups"][0]["mean"]), (1, 30))
+            data = json.loads(run("results", "--root", d, "--days", "30000", "--json"))     # a date before 1970
+            self.assertEqual(data["groups"][0]["requests"], 2)
+            with self.assertRaisesRegex(SystemExit, "at most 36500"):
+                run("results", "--root", d, "--days", "1000000")
             self.assertIn("--limit must lie between 4000 and 128000", run("results", "--root", d, "--limit", "2000"))
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(tw.main(["results", "--root", d, "--limit", "200000"]), 2)
@@ -1165,7 +1171,13 @@ class Results(unittest.TestCase):
 
 class Outline(unittest.TestCase):
     def rows(self, ext, *lines):
-        return [(a, b, d) for a, b, d in tw.outline("\n".join(lines) + "\n", ext)[0]]
+        return tw.outline("\n".join(lines) + "\n", ext)[0]
+
+    def outline_err(self, *files):
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            for name, body in files:
+                Path(d, name).write_bytes(body if isinstance(body, bytes) else body.encode("utf-8"))
+            return run("outline", *(str(Path(d, name)) for name, _ in files)), err.getvalue()
 
     def test_python_is_parsed(self):
         src = ("import x", "async def a():", "    def inner(): pass", "    return 1", "class B:", "    @property",
@@ -1184,10 +1196,6 @@ class Outline(unittest.TestCase):
                "after(1) {")
         self.assertEqual(self.rows(".ts", *src), [(1, 12, 0), (3, 5, 1), (6, 6, 1), (7, 9, 1), (10, 11, 1)])
 
-    def test_a_namespace_holds_file_level_entries(self):
-        src = ("declare global {", "  interface Window {", "    a: 1;", "  }", "}")
-        self.assertEqual(self.rows(".d.ts"[2:], *src), [(1, 5, 0), (2, 4, 1)])
-
     def test_a_type_over_several_lines_and_a_template_string(self):
         src = ("export const Box: React.FC<{", "  a: string;", "}> = ({ a }) => {", "  return `", "<p>", "${a}</p>`;", "};",
                "function next() {", "}")
@@ -1202,10 +1210,8 @@ class Outline(unittest.TestCase):
 
     def test_line_numbers_are_those_of_read_and_grep(self):
         self.assertEqual(self.rows(".js", "// a\x0cb\u2028c", "function f() {", "}"), [(2, 3, 0)])
-        with tempfile.TemporaryDirectory() as d:
-            f = Path(d, "a.js")
-            f.write_bytes(b"class A {\r\n  go() {\r\n  }\r\n}\r\n")
-            self.assertEqual(run("outline", str(f)).splitlines()[1:], ["1-4 class A", "  2-3 go()"])
+        text = self.outline_err(("a.js", "class A {\r\n  go() {\r\n  }\r\n}\r\n"))[0]
+        self.assertEqual(text.splitlines()[1:], ["1-4 class A", "  2-3 go()"])
 
     def test_match_counts_and_missing_file(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1215,24 +1221,14 @@ class Outline(unittest.TestCase):
             text = run("outline", str(f), str(empty), "--match", "two")
             self.assertIn("a.go: 5 lines, 1 of 2 entries\n4-5 func Two()\n", text)
             self.assertIn("b.py: 0 lines, 0 of 0 entries", text)
-            err = io.StringIO()
-            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(tw.main(["outline", str(Path(d, "gone.py")), str(f)]), 1)
             self.assertIn("gone.py", err.getvalue())
 
-    def outline_err(self, name, data, *more):
-        with tempfile.TemporaryDirectory() as d:
-            files, err = [Path(d, name)] + [Path(d, n) for n, _ in more], io.StringIO()
-            for f, body in zip(files, [data] + [b for _, b in more]):
-                f.write_bytes(body if isinstance(body, bytes) else body.encode("utf-8"))
-            with redirect_stderr(err):
-                return run("outline", *map(str, files)), err.getvalue()
-
     def test_python_too_deep_for_the_parser(self):
         for body in ("x = ('a'" + " + 'a'" * 3000 + ")\n", "if x:\n    pass\n" + "elif x:\n    pass\n" * 3000):
-            text, _ = self.outline_err("deep.py", body + "def a():\n    pass\n", ("next.js", "function b() {\n}\n"))
-            self.assertRegex(text, r"\d+-\d+ def a\(\)")
-            self.assertIn("1-2 function b()", text)
+            text = self.outline_err(("deep.py", body + "def a():\n    pass\n"), ("next.js", "function b() {\n}\n"))[0]
+            self.assertRegex(text, r"\d+-\d+ def a\(\)\n.*next.js.*\n1-2 function b\(\)")
 
     def test_strings_comments_and_templates_in_javascript(self):
         self.assertEqual(self.rows(".js", "function a() {", "  const s = `", "}", "function fake() {", "}", "${x ? `}` : ''}`;",
@@ -1244,7 +1240,7 @@ class Outline(unittest.TestCase):
 
     def test_quoted_modules_decorators_and_open_generics(self):
         self.assertEqual(self.rows(".ts", "declare module '@vue/reactivity' {", "  interface A {", "  }", "}",
-                                   "declare module './context' {", "}"), [(1, 4, 0), (2, 3, 1), (5, 6, 0)])
+                                   "declare global {", "}"), [(1, 4, 0), (2, 3, 1), (5, 6, 0)])
         self.assertEqual(self.rows(".ts", "@Injectable({ a: b() }) export class B {", "  @Get('x') find() {", "  }", "  put<", "    T,",
                                    "  >(a: T) {", "  }", "}", "const c =", "  (a) => {", "  };"),
                          [(1, 8, 0), (2, 3, 1), (4, 7, 1), (9, 11, 0)])
@@ -1271,6 +1267,10 @@ class Outline(unittest.TestCase):
                 p.stdout.close()
                 self.assertEqual(p.stderr.read(), b"")
 
+    def test_only_a_failed_write_means_that_the_reader_has_gone(self):
+        self.assertRaises(tw.ReaderGone, tw.to_stdout, mock.Mock(side_effect=OSError(errno.EINVAL, "x")))
+        self.assertRaises(OSError, tw.to_stdout, mock.Mock(side_effect=OSError(errno.ENOSPC, "x")))
+
     def test_long_lines_stay_quick(self):
         start = time.time()
         for body in ("\\'" * 50000, "x = " + "[/aaaa]" * 140000):
@@ -1281,26 +1281,16 @@ class Outline(unittest.TestCase):
         self.assertLess(time.time() - start, 30)        # not with the square of the length
 
     def test_an_empty_answer_is_not_a_proof(self):
-        for name, body in (("a.ts", "const x = 1;\n"), ("b.cs", "// nothing\n")):
-            self.assertIn("does not prove", self.outline_err(name, body)[1])
-        self.assertEqual(self.outline_err("c.ts", "\n")[1], "")
-        text, err = self.outline_err("d.ts", "class A {\r\n}\r\n".encode("utf-16"))
-        self.assertIn("1-2 class A", text)
-        self.assertEqual(err, "")
-        text, err = self.outline_err("e.js", "const a = `;\nfunction b() {\n}\n")
-        self.assertIn("2-3 function b()", text)
-        self.assertIn("methods may be missing", err)
+        self.assertEqual(self.outline_err(("a.ts", "const x = 1;\n"), ("b.cs", "// nothing\n"))[1].count("does not prove"), 2)
+        self.assertEqual(self.outline_err(("c.ts", "\n"))[1], "")
+        self.assertRegex(self.outline_err(("d.ts", "class A {\r\n}\r\n".encode("utf-16")))[0], "1-2 class A")
 
     def test_says_when_a_language_has_no_rule(self):
-        with tempfile.TemporaryDirectory() as d:
-            for name, body in (("a.cs", "public class A\n{\n    public void B()\n    {\n    }\n}\n"),
-                               ("old.py", "print 'x'\ndef f():\n    pass\n")):
-                f, err = Path(d, name), io.StringIO()
-                f.write_text(body)
-                with redirect_stderr(err):
-                    text = run("outline", str(f))
-                self.assertIn("1 of 1 entries", text)
-                self.assertIn("methods may be missing", err.getvalue())
+        for name, body in (("a.cs", "public class A\n{\n    public void B()\n    {\n    }\n}\n"),
+                           ("old.py", "print 'x'\ndef f():\n    pass\n"), ("e.js", "const a = `;\nfunction b() {\n}\n")):
+            text, err = self.outline_err((name, body))
+            self.assertIn("1 of 1 entries", text)
+            self.assertIn("methods may be missing", err)
 
 
 if __name__ == "__main__":

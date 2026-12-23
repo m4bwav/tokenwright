@@ -69,8 +69,21 @@ def tokens(n_chars):
     return int(math.ceil(round(n_chars / CHARS_PER_TOKEN, 6)))
 
 
+class ReaderGone(Exception):
+    """The program that read the output (`| head`) has stopped."""
+
+
+def to_stdout(write, *args):
+    try:
+        write(*args)
+    except OSError as e:
+        if e.errno not in (errno.EPIPE, errno.EINVAL):      # Windows calls a closed pipe EINVAL
+            raise
+        raise ReaderGone() from e
+
+
 def out(text):
-    sys.stdout.write(text.rstrip("\n") + "\n")
+    to_stdout(sys.stdout.write, text.rstrip("\n") + "\n")
 
 
 # ---------------------------------------------------------------- images
@@ -330,7 +343,7 @@ def result_groups(root, days=0, by_version=False):
     result counts once, also when a resumed session repeats it. No command text and no output text is kept."""
     import datetime
     import time as _t
-    since = (datetime.datetime.fromtimestamp(_t.time() - days * 86400, datetime.timezone.utc)
+    since = ((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days))
              .strftime("%Y-%m-%dT%H:%M:%S") if days else "")
     groups, seen, files = {}, set(), 0
     for f in sorted(Path(root).rglob("*.jsonl")):
@@ -432,6 +445,8 @@ def cmd_results(a):
     if not INLINE_RANGE[0] <= a.limit <= INLINE_RANGE[1]:
         out("--limit must lie between %d and %d, the values Claude Code accepts" % INLINE_RANGE)
         return 2
+    if a.days > 36500:
+        sys.exit("--days must be at most 36500 (0: all)")
     by_version = a.by == "version"
     groups, files = result_groups(root, a.days, by_version)
     rows = {k: result_stats(g, a.limit) for k, g in groups.items()}
@@ -677,14 +692,11 @@ def cmd_outline(a):
         shown = [r for r in rows if not a.match or a.match.lower() in lines[r[0] - 1].lower()]
         out("%s: %d lines, %d of %d entries" % (p, len(lines) - (lines[-1] == ""), len(shown), len(rows)))
         for first, last, depth in shown:
-            sig = lines[first - 1].strip()
-            sig = re.sub(r"\s*[{:]$", "", sig)
+            sig = re.sub(r"\s*[{:]$", "", lines[first - 1].strip())
             out("%s%d-%d %s" % ("  " * depth, first, last, sig if len(sig) <= 110 else sig[:107] + "..."))
-        if text.strip() and not rows:
-            print("outline: %s: nothing found, which does not prove that the file declares nothing" % p, file=sys.stderr)
-        elif not exact:
-            print("outline: %s: only lines that start with a keyword (class, func, ...); methods may be missing" % p,
-                  file=sys.stderr)
+        if text.strip() and not (rows and exact):
+            print("outline: %s: %s" % (p, "only lines that start with a keyword (class, func, ...); methods may be missing"
+                  if rows else "nothing found, which does not prove that the file declares nothing"), file=sys.stderr)
     return failed
 
 
@@ -2192,10 +2204,8 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         code = main()
-        sys.stdout.flush()
-    except OSError as e:
-        if e.filename or e.errno not in (errno.EPIPE, errno.EINVAL):
-            raise
-        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)    # the reader (`| head`) has gone; Windows calls that EINVAL
+        to_stdout(sys.stdout.flush)
+    except ReaderGone:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
         code = 0
     sys.exit(code)
