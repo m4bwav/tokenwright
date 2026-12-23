@@ -2,6 +2,12 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261222-3 · 2026-12-22 · `score --window` counts compactions and a summary floor (0.4.41)
+- because: R-20261221-3 (arXiv 2612.05657): compacting Claude Code at 100.8K instead of 167K cost 1.70 times as much, with about the same number of tokens sent. The old replay showed a large saving for the lower threshold.
+- files: scripts/tw.py, tests, references/levers.md, references/tw-commands.md, RESEARCH.md
+- The replay sends the context once more at each compaction, starts again from a summary floor of 18K tokens (`--summary N`), counts compactions and quick second ones, and says that it counts tokens and does not judge cost. On runs it was not tuned on, its error fell from 0.416 to 0.337. A window of 0 or less and a negative summary are refused.
+- levers.md: do not lower the auto-compact threshold to save tokens.
+
 ### C-20261222-2 · 2026-12-22 · `tw.py results`, today's prices and limits, refresh (0.4.40)
 - because: R-20261222-1 to R-20261222-6; L-008, L-009; T-20261222-1.
 - files: scripts/tw.py, tests, SKILL.md, references/levers.md, references/api-levers.md, references/habits.md, references/tw-commands.md, new references/subagents.md and references/retrieval.md, README, records
@@ -18,6 +24,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 - `cache_busts` returns the cause. A compaction is its own sink, `compaction`; the other three stay `cache-bust`, each with its own fix. Error and limit notices, which carry no usage, no longer count as requests that touched the cache. All other sinks and totals are unchanged on those transcripts.
 - the pause is timed from request to request and against the lifetime the cache was written with (5 minutes or an hour), both read from the transcript. An answer is stamped when it is done, so minutes of thinking had been left out: 2 of 2 "other change" labels in 400 newer transcripts were caches that had simply expired. In 1,700 transcripts 3 of 44,063 requests within the lifetime lost the cache and 345 of 349 beyond it did, nearly all after one slow tool or a wait.
 - the tool-load share is counted over 1,500 transcripts: 63 of 285 `ToolSearch` calls on Opus 5.5, from none to half of them by client version. Opus 5.6 lost none of 93, but nearly all of those ran on one newer client, so model and client cannot be told apart.
+
+### C-20261221-1 · 2026-12-21 · tokenwright-skills: cut only a passing skill, keep a cut only if the suite holds (0.4.36)
+- because: EfficientSkill (arXiv 2611.19823): shorten a skill after it works, never from the first draft. Entry written on 2026-12-22.
+- files: ../tokenwright-skills/SKILL.md (step 5)
+- Cut only a skill whose suite passes now, and keep the cut only when every case that passed still passes and the skill is at least 5% smaller.
 
 ### C-20261219-2 · 2026-12-19 · post nudge dropped; crush prints UTF-8 (0.4.35)
 - because: the owner's runtime-worth verdict (R-20261219-3 in [the prize note](../../ai-docs/research/2026-12-17-runtime-worth-prize.md)): the "trim at the source" note after a big output changed nothing measurable. A piped `tw.py crush` on Windows wrote cp1252, which broke a UTF-8 reader on an em dash.
@@ -87,6 +98,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 - because: user request (tool calls end the turn and re-send the context; one compound call or a tool beats N calls or hand reasoning), research note ai-docs/research/2026-12-11-tool-call-round-trips.md
 - files: scripts/tw.py, references/habits.md, tests
 - `tw.py score` prints "round trips": tool turns, single-call share, back-to-back lone read-only calls (batchable), and the context one more turn re-sends (`round_trips` in --json). habits.md gains "One compound call, not N" and "Compute, don't think".
+
+### C-20261208-1 · 2026-12-08 · research note: SoL-Pi's four mechanisms against the habits (0.4.14)
+- because: R-20261207-1. NVlabs/SoL-Pi (https://github.com/NVlabs/SoL-Pi, MIT) keeps four harness mechanisms that passed its gate: every capability measure had to stay within a tolerance set beforehand (the source's own figures). Entry written on 2026-12-22.
+- files: RESEARCH.md
+- What the habits already cover, and when a compaction pays for itself: after 6.7 to 28.4 further requests, by cache price. No behaviour changed.
 
 ### C-20261205-2 · 2026-12-05 · Budget counts only read text (0.4.13)
 - because: user request (yellow size rows came from scripts and content that never enter the model's context)
