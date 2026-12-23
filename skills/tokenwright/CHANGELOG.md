@@ -2,6 +2,10 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261223-1 · 2026-12-23 · A split keeps the core of the frequent task in the body (0.4.43)
+- because: L-010. A guide cut from 28 KB to 12.7 KB pointed to a page for its most frequent task. A small model named the page, did not open it and left out the one command the task needs.
+- files: ../tokenwright-skills/SKILL.md (checklist, Body), LEARNINGS.md, ../tokenwright-catalog/evergreen.json (an outdated version field is gone), version fields
+
 ### C-20261222-3 · 2026-12-22 · `score --window` counts compactions and a summary floor (0.4.41)
 - because: R-20261221-3 (arXiv 2612.05657): compacting Claude Code at 100.8K instead of 167K cost 1.70 times as much, with about the same number of tokens sent. The old replay showed a large saving for the lower threshold.
 - files: scripts/tw.py, tests, references/levers.md, references/tw-commands.md, RESEARCH.md
