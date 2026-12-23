@@ -31,7 +31,7 @@ Read [references/habits.md](references/habits.md) for each habit's when, how and
 - Before re-reading to check for changes, run `tw.py changed <paths>`: unchanged files cost one line, changed ones only their diff. `git diff --stat` does the same inside a repo.
 - Trim command output at the source: `head`, `tail -n`, `--stat`, `-q`, `--oneline`, Grep `head_limit` and `files_with_matches`, `jq` field picks. Output already big and the needed field unknown: pipe it through `tw.py crush` (head, tail and outliers; the full copy stays on disk).
 - Outline before sections: headings, `grep -n '^#'`, symbol lists, then one section (readwright for books and PDFs).
-- Need a code file's shape: `grep -nE '^\s*(def|class|function|func) ' FILE` first, then Read offset/limit (387 vs 14,668 tokens for a whole read of tw.py). <!-- harvestwright: acs-lean-ctx https://github.com/yvgude/lean-ctx note - 2026-12-04 -->
+- Need a code file's shape: `tw.py outline FILE` lists its declarations with first and last line, for 3 to 15% of the file's tokens; then Read that range. A `def|class|function` grep misses most of TypeScript and all of Rust.
 - Set a read budget per task and keep a list of the sections already read; read the whole source only when the budgeted evidence fails (idea from [SparseRead](https://huggingface.co/papers/2608.22237), authors' benchmark numbers, not measured here).
 - Shrink images before reading them: one token per 28 x 28 pixels, so 1000 x 1000 is about 1,300 and a large one up to 4,784.
 - Send big mechanical reads (logs, long diffs, many files) to a subagent or local-delegate so only the answer returns. It raises total tokens (cold start, no shared cache), so skip it for small lookups and coupled work.
@@ -58,7 +58,7 @@ The report names each sink by its kind of waste, after lean manufacturing ([refe
 
 ## tw.py commands
 
-`scripts/tw.py`: `changed <paths>` before a re-read (prints `unchanged` or a diff); `score [transcript]` after a session that felt expensive (ranks sinks, cache hit rate); `estimate <paths>` before loading files; `repeats` finds sequences worth a script; `results` shows whether tool output per request grew with a new model, effort or version; `media` ranks image, audio and big-output tokens across sessions by offload kind; `skill <dir>` costs a skill; `usage`, `meter`, `note`, `crush` (triage big JSON or logs) and `catalog` (tidy.py). Flags and details: [references/tw-commands.md](references/tw-commands.md). Token counts are estimates: rank with them, do not bill.
+`scripts/tw.py`: `changed <paths>` before a re-read (prints `unchanged` or a diff); `score [transcript]` after a session that felt expensive (ranks sinks, cache hit rate); `estimate <paths>` before loading files; `outline <files>` instead of a whole code file; `repeats` finds sequences worth a script; `results` shows whether tool output per request grew with a new model, effort or version; `media` ranks image, audio and big-output tokens across sessions by offload kind; `skill <dir>` costs a skill; `usage`, `meter`, `note`, `crush` (triage big JSON or logs) and `catalog` (tidy.py). Flags and details: [references/tw-commands.md](references/tw-commands.md). Token counts are estimates: rank with them, do not bill.
 
 ## Claude Code levers
 

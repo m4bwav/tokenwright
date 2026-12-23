@@ -4,6 +4,16 @@ Test runs for [SKILL.md](SKILL.md). Findings are in [RESEARCH.md](RESEARCH.md), 
 
 ## Runs
 
+### T-20261223-1 · 2026-12-23 · `tw.py outline` against a parser and against the keyword grep · Windows · 12,607/12,648 declarations
+- Question: does a listing of a code file's shape show what is in the file? The grep the skill recommended had been measured on one Python file.
+- Truth: the TypeScript compiler for JavaScript and TypeScript, `ast` for Python, a small lexer that matches braces for Go and Rust. Counted: declarations at file level and in class, `impl` and namespace bodies, in files over 6 KB (Go: 2 KB), tests left out.
+- Rules written on colbymchenry/codegraph (TypeScript, Rust) and this repository (Python). A first unseen set (ky, express, vite, excalidraw, gin, ripgrep, httpx) showed text inside long strings ending an entry early; fixed, so that set no longer counts.
+- Second unseen set, scored once, 598 files, answers fixed before the run. Found by the grep and by outline: JavaScript and TypeScript (hono, axios, webpack, cal.com; 9,863) 6.4% and 99.6%; Go (cobra; 280) 94.3% and 100%; Rust (bat; 759) none and 100%; Python (aiohttp; 1,746) 83.4% and 100%, the missing ones all `async def`. Last line right for 99.8% of those found.
+- Size: the listing is 3% (JavaScript, TypeScript) to 10% (Python) of the text of those files, and up to 15% on gin.
+- Tried and dropped: reading template strings more strictly, so that a `}` inside one cannot end a class. A misread quote then swallowed the rest of the file: 100% fell to 81% on codegraph.
+- Not run: the eval suite. The skill's description did not change.
+- led to: C-20261223-2.
+
 ### T-20261222-1 · 2026-12-22 · unit tests, planted faults and transcript scans for 0.4.40 · Windows · 156/156
 - `tw.py results`: 19 of 19 planted faults are caught by the new tests (wrong model order, effort ignored, subagents mixed in, a limit not checked, lines asked for misread, and so on). A real run over 3,730 transcripts takes 20 s.
 - Prices, old table against new on the same 30 days: 1.70 times too high on Opus 5.5, 1.68 on Opus 5.6, 1.64 on Sonnet 5.6, 6.62 on Haiku 5.5, 1.51 over all; 3,855 Fable 5.2 calls had no price.

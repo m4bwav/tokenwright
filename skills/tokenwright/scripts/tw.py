@@ -7,6 +7,7 @@ Commands
                           cache hit rate, 1h/5m writes, cache-bust sinks (idea: kitaekatt/plugins-kit cache-kit, MIT)
   repeats <transcripts..> find command sequences repeated across sessions: script candidates
   skill <dir>             token cost of a skill or plugin: what loads always, on trigger, on demand
+  outline <files...>      a code file's declarations with first and last line, for a ranged Read
   estimate <paths...>     rough token count of files (chars / 2.3)
   catalog <args...>       the whole skill catalog: forwards to tokenwright-catalog's tidy.py (lint, conflicts, park...)
   hook <pre|post>         hook entry point (reads the hook JSON on stdin); off unless TOKENWRIGHT_HOOKS is set
@@ -810,11 +811,10 @@ CODE_EXTS = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".cs", 
 
 
 def whole_read_hint(fp):
-    """Fix hint for a whole read: code files get the def/class grep, other files the search hint."""
-    # harvestwright: acs-lean-ctx https://github.com/yvgude/lean-ctx note - 2026-12-04
-    # (def/class grep 387 tokens vs 14668 for a whole read of tw.py)
+    """Fix hint for a whole read: code files get the outline, other files the search hint."""
+    # harvestwright: acs-lean-ctx https://github.com/yvgude/lean-ctx note - 2026-12-04 (list the symbols first)
     if str(fp).lower().endswith(CODE_EXTS):
-        return "grep -nE '^\\s*(def|class|function|func) ' for the shape, then Read offset/limit"
+        return "tw.py outline FILE for the shape, then Read offset/limit"
     return "search first (Grep -n with -C), then Read offset/limit; or readwright outline"
 
 def score(path):

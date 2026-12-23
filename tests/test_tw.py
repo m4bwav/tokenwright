@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "tokenwright" / "scripts"))
@@ -101,8 +101,8 @@ class Score(unittest.TestCase):
             big = [s for s in sinks if s[0] == "big-output"][0]
             self.assertEqual(big[1], tw.tokens(30000))
 
-    def test_whole_read_hint_names_grep_for_code(self):
-        self.assertIn("def|class", tw.whole_read_hint("src/app.py"))
+    def test_whole_read_hint_names_outline_for_code(self):
+        self.assertIn("tw.py outline", tw.whole_read_hint("src/app.py"))
         self.assertIn("readwright", tw.whole_read_hint("docs/guide.md"))
 
     def test_carried_cost_counts_later_turns(self):
@@ -1160,6 +1160,77 @@ class Results(unittest.TestCase):
             self.assertIn("--limit must lie between 4000 and 128000", run("results", "--root", d, "--limit", "2000"))
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(tw.main(["results", "--root", d, "--limit", "200000"]), 2)
+
+
+class Outline(unittest.TestCase):
+    """`tw.py outline`: declarations with first and last line."""
+
+    def rows(self, ext, *lines):
+        return [(a, b, d) for a, b, d in tw.outline("\n".join(lines) + "\n", ext)[0]]
+
+    def test_python_is_parsed(self):
+        src = ("import x", "async def a():", "    def inner(): pass", "    return 1", "class B:", "    @property",
+               "    def c(self):", "        return 2", "if x:", "    def d(): pass")
+        self.assertEqual(self.rows(".py", *src), [(2, 4, 0), (5, 8, 0), (7, 8, 1), (10, 10, 0)])
+
+    def test_typescript_declarations_the_keyword_grep_misses(self):
+        src = ("export async function a(", "  x: string,", "): Promise<void> {", "  if (x) {", "  }", "}",
+               "export const b = async (y: number) => {", "  return y;", "};", "const plain = call((z) => z);",
+               "export interface C {", "  d(): void;", "}", "type E = 'x' | 'y';", "app.use = function use(fn) {", "};")
+        self.assertEqual([r[:2] for r in self.rows(".ts", *src)], [(1, 6), (7, 9), (11, 13), (14, 14), (15, 16)])
+
+    def test_methods_belong_to_their_class(self):
+        src = ("export default class A extends B {", "  x = 1;", "  static async *go() {", "    call(1) {", "  }",
+               "  get size(): number { return 1; }", "  #hid(a) {", "    foo(a);", "  }", "  handler = (e) => {", "  };", "}",
+               "after(1) {")
+        self.assertEqual(self.rows(".ts", *src), [(1, 12, 0), (3, 5, 1), (6, 6, 1), (7, 9, 1), (10, 11, 1)])
+
+    def test_a_namespace_holds_file_level_entries(self):
+        src = ("declare global {", "  interface Window {", "    a: 1;", "  }", "}")
+        self.assertEqual(self.rows(".d.ts"[2:], *src), [(1, 5, 0), (2, 4, 1)])
+
+    def test_a_type_over_several_lines_and_a_template_string(self):
+        src = ("export const Box: React.FC<{", "  a: string;", "}> = ({ a }) => {", "  return `", "<p>", "${a}</p>`;", "};",
+               "function next() {", "}")
+        self.assertEqual([r[:2] for r in self.rows(".tsx", *src)], [(1, 7), (8, 9)])
+
+    def test_rust_and_go_strings_that_start_further_left(self):
+        rust = ("pub(crate) async fn a() {", '    let s = r#"', "fn not_me() {", '"#;', "    done();", "}", "impl A {",
+                "    fn b(&self)", "    where", "        T: X,", "    {", "    }", "}")
+        self.assertEqual(self.rows(".rs", *rust), [(1, 6, 0), (7, 13, 0), (8, 12, 1)])
+        go = ("func (t *Tree) Find() int {", "walk:", "\tfor {", "\t\tx := `", "func no() {", "`", "\t}", "}", "type T struct {", "}")
+        self.assertEqual(self.rows(".go", *go), [(1, 8, 0), (9, 10, 0)])
+
+    def test_line_numbers_are_those_of_read_and_grep(self):
+        self.assertEqual(self.rows(".js", "// a\x0cb\u2028c", "function f() {", "}"), [(2, 3, 0)])
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d, "a.js")
+            f.write_bytes(b"class A {\r\n  go() {\r\n  }\r\n}\r\n")
+            self.assertEqual(run("outline", str(f)).splitlines()[1:], ["1-4 class A", "  2-3 go()"])
+
+    def test_match_counts_and_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            f, empty = Path(d, "a.go"), Path(d, "b.py")
+            f.write_text("func One() {\n}\n\nfunc Two() {\n}\n")
+            empty.write_text("")
+            text = run("outline", str(f), str(empty), "--match", "two")
+            self.assertIn("a.go: 5 lines, 1 of 2 entries\n4-5 func Two()\n", text)
+            self.assertIn("b.py: 0 lines, 0 of 0 entries", text)
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                self.assertEqual(tw.main(["outline", str(Path(d, "gone.py")), str(f)]), 1)
+            self.assertIn("gone.py", err.getvalue())
+
+    def test_says_when_a_language_has_no_rule(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, body in (("a.cs", "public class A\n{\n    public void B()\n    {\n    }\n}\n"),
+                               ("old.py", "print 'x'\ndef f():\n    pass\n")):
+                f, err = Path(d, name), io.StringIO()
+                f.write_text(body)
+                with redirect_stderr(err):
+                    text = run("outline", str(f))
+                self.assertIn("1 of 1 entries", text)
+                self.assertIn("methods may be missing", err.getvalue())
 
 
 if __name__ == "__main__":

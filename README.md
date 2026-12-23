@@ -33,6 +33,7 @@ python tw.py meter                             # tool output so far this session
 python tw.py repeats --last 50                 # command sequences repeated across sessions
 python tw.py results                           # tool output per request by model and effort: did it grow?
 python tw.py skill path/to/plugin              # what each skill costs: always, on trigger, on demand
+python tw.py outline src/app.ts                # its functions, classes and methods with first and last line
 python tw.py estimate big.log                  # rough tokens before you load something
 python tw.py catalog conflicts                 # skills that compete for the same prompts (tidy.py)
 python tw.py catalog conflicts --together      # skills of different plugins that were loaded into one session
