@@ -487,16 +487,20 @@ _JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 _NAME = r"[\w$]+"
 _JS_FN = r"(?:async\s+)?(?:function\b|class\b|(?:<.*>\s*)?\(|%s\s*=>)" % _NAME
 _OUTLINE = {        # what opens an entry at file level (or in a class body), and which entries hold more of them
-    "js": (re.compile(r"(?:(?:export|default|declare|abstract|async)\s+)*(?:function\b|(?:class|interface|(?:const\s+)?enum|namespace|module)\s+%s"
-                      r"|class\s*\{|type\s+%s.*=|(?:const|let|var)\s+%s\s*(?::.*)?=\s*%s)|export\s+default\s+%s"
+    "js": (re.compile(r"(?:(?:export|default|declare|abstract|async)\s+)*(?:function\b|(?:class|interface|(?:const\s+)?enum|namespace|module)\s+['\"]?%s"
+                      r"|class\s*\{|global\s*\{|type\s+%s(?:.*=|\s*<)|(?:const|let|var)\s+%s\s*(?::.*)?=\s*%s)|export\s+default\s+%s"
                       r"|%s(?:\.%s)+\s*=\s*%s" % (_NAME, _NAME, _NAME, _JS_FN, _JS_FN, _NAME, _NAME, _JS_FN)),
            re.compile(r"(?:(?:public|private|protected|static|override|readonly|abstract|declare|async|get|set|accessor)\s+)*"
                       r"(?:\*\s*)?(?:#?%s|\[.+?\]|'.+?'|\".+?\")(?:\?|!)?(?:\s*(?:<.*>)?\(|\s*(?::.*)?=\s*%s)" % (_NAME, _JS_FN)),
-           re.compile(r"(?:.*[\s=(])?class\b|(?:export\s+|declare\s+)*(?:namespace|module)\b")),
+           re.compile(r"(?:.*[\s=(])?class\b|(?:export\s+|declare\s+)*(?:namespace|module|global)\b")),
     "go": (re.compile(r"func\b|type\s+\w+"), None, None),
     "rs": (re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:(?:default|const|async|unsafe|extern(?:\s+\"[^\"]*\")?)\s+)*"
-                      r"(?:(?:fn|struct|enum|trait|union|mod|type)\s+\w+|impl\b|macro_rules!)"), "same",
+                      r"(?:(?:fn|struct|enum|trait|union|mod|type)\s+\w+|impl\b|macro_rules!)"), None,
            re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:trait|impl|mod)\b")),
+}
+_TEXT = {           # comments and strings: blanked first, because their lines may start further left than the code
+    "go": re.compile(r"//[^\n]*|/\*.*?\*/|`[^`]*`|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])+'", re.S),
+    "rs": re.compile(r"//[^\n]*|/\*.*?\*/|r(#*)\".*?\"\1|\"(?:\\.|[^\"\\])*\"|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\\n])'", re.S),
 }
 _ANY_DECL = re.compile(r"(?:[a-z]+\s+)*(?:def|class|function|func|fn|fun|interface|type|enum|struct|trait|impl|record|module|namespace)\s+\w")
 
@@ -508,16 +512,18 @@ def _indent(line):
 
 def _block_end(lines, i):
     """Last line of the entry that starts at line i, read from the indentation: a deeper line, or a closing bracket at
-    the same depth, still belongs to it."""
-    base, end = _indent(lines[i]), i
+    the same depth, still belongs to it. So does a line inside an open template string (an odd number of backquotes)."""
+    base, end, quotes = _indent(lines[i]), i, lines[i].count("`") - lines[i].count("\\`")
     for j in range(i + 1, len(lines)):
         text = lines[j].strip()
         if not text:
             continue
-        if _indent(lines[j]) < base or (_indent(lines[j]) == base and not re.match(r"[)}\]>|&{]|where\b", text)):
+        near = _indent(lines[j]) - base
+        if quotes % 2 == 0 and (near < 0 or (near == 0 and not re.match(r"[)}\]>|&{]|where\b|\w+:$", text))):
             break
+        quotes += text.count("`") - text.count("\\`")
         end = j
-        if _indent(lines[j]) == base and text[0] == "}" and text[-1] not in "{(":
+        if near == 0 and text[0] == "}" and text[-1] not in "{(":
             break
     return end
 
@@ -540,7 +546,11 @@ def _outline_python(text):
 
 def _outline_lines(lines, lang):
     top, member, holds = _OUTLINE[lang]
-    rows, i, inside = [], 0, []      # inside: (last line, indent of its members, depth) of each open class body
+    if lang in _TEXT:
+        # what follows a string of several lines on its last line counts as deep inside, wherever it starts
+        lines = _TEXT[lang].sub(lambda m: "\n" * m.group().count("\n") + " " * (400 if "\n" in m.group() else 1),
+                                "\n".join(lines)).split("\n")
+    rows, i, inside = [], 0, []      # inside: (last line, indent of its members, depth, their rule) of each open body
     while i < len(lines):
         text = lines[i].strip()
         while inside and i > inside[-1][0]:
@@ -551,7 +561,9 @@ def _outline_lines(lines, lang):
             i += 1
             continue
         want = inside[-1][1] if inside else 0
-        rule = (top if member == "same" else member) if inside else top
+        rule = inside[-1][3] if inside else top
+        if lang == "js" and re.match(r"(?:export\s+)?(?:const|let|var)\s+%s\s*:[^=]*$" % _NAME, text):
+            text = " ".join(x.strip() for x in lines[i:min(_block_end(lines, i) + 1, i + 40)])     # a type over several lines
         if not text or _indent(lines[i]) != want or not rule or not rule.match(text):
             i += 1
             continue
@@ -560,7 +572,8 @@ def _outline_lines(lines, lang):
         if holds and holds.match(text) and end > i:
             first = next((j for j in range(i + 1, end) if lines[j].strip() and _indent(lines[j]) > want), None)
             if first is not None:
-                inside.append((end, _indent(lines[first]), len(inside) + 1))
+                in_class = member and re.search(r"\bclass\b", text)
+                inside.append((end, _indent(lines[first]), len(inside) + 1, member if in_class else top))
             i += 1
         else:
             i = end + 1
@@ -577,9 +590,8 @@ def outline(text, ext):
     except (SyntaxError, ValueError):
         pass
     lang = "js" if ext in _JS else ext[1:]
-    rows = _outline_lines(lines, lang) if lang in _OUTLINE else []
-    if rows:
-        return rows, True
+    if lang in _OUTLINE:
+        return _outline_lines(lines, lang), True
     return [(i + 1, _block_end(lines, i) + 1, 0) for i, line in enumerate(lines) if _ANY_DECL.match(line.strip())], False
 
 
