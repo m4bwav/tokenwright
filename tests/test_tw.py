@@ -1221,6 +1221,53 @@ class Outline(unittest.TestCase):
                 self.assertEqual(tw.main(["outline", str(Path(d, "gone.py")), str(f)]), 1)
             self.assertIn("gone.py", err.getvalue())
 
+    def outline_err(self, name, data, *more):
+        with tempfile.TemporaryDirectory() as d:
+            files, err = [Path(d, name)] + [Path(d, n) for n, _ in more], io.StringIO()
+            for f, body in zip(files, [data] + [b for _, b in more]):
+                f.write_bytes(body if isinstance(body, bytes) else body.encode("utf-8"))
+            with redirect_stderr(err):
+                return run("outline", *map(str, files)), err.getvalue()
+
+    def test_python_too_deep_for_the_parser(self):
+        for body in ("x = ('a'" + " + 'a'" * 3000 + ")\n", "if x:\n    pass\n" + "elif x:\n    pass\n" * 3000):
+            text, _ = self.outline_err("deep.py", body + "def a():\n    pass\n", ("next.js", "function b() {\n}\n"))
+            self.assertRegex(text, r"\d+-\d+ def a\(\)")
+            self.assertIn("1-2 function b()", text)
+
+    def test_strings_comments_and_templates_in_javascript(self):
+        self.assertEqual(self.rows(".js", "function a() {", "  const s = `", "}", "function fake() {", "}", "${x ? `}` : ''}`;",
+                                   "  return 1;", "}", "function b() {", "/*", "function old() {", "}", "  */", "  return 1;", "}"),
+                         [(1, 8, 0), (9, 15, 0)])
+        self.assertEqual(self.rows(".js", "const re = (x) => x === '`';", "function b() {", "  return /[/`]/.test(x) || a / b;",
+                                   "}", "function c() {", "}"), [(1, 1, 0), (2, 4, 0), (5, 6, 0)])
+        self.assertEqual(self.rows(".tsx", "const A = () => {", "  return <p>it's {/* a", "  b */}", "  </p>;", "};"), [(1, 5, 0)])
+
+    def test_quoted_modules_decorators_and_open_generics(self):
+        self.assertEqual(self.rows(".ts", "declare module '@vue/reactivity' {", "  interface A {", "  }", "}",
+                                   "declare module './context' {", "}"), [(1, 4, 0), (2, 3, 1), (5, 6, 0)])
+        self.assertEqual(self.rows(".ts", "@Injectable({ a: b() }) export class B {", "  @Get('x') find() {", "  }", "  put<", "    T,",
+                                   "  >(a: T) {", "  }", "}", "const c =", "  (a) => {", "  };"),
+                         [(1, 8, 0), (2, 3, 1), (4, 7, 1), (9, 11, 0)])
+
+    def test_long_lines_stay_quick(self):
+        start = time.time()
+        for body in ("class A {\n  a: a: " + "=<>" * 6600 + "\n}\n",
+                     "const m: Record<string,string> = {" + ",".join('"k":"a=<b>1</b>"' for _ in range(9000)) + "};\n"):
+            tw.outline(body, ".ts")
+        self.assertLess(time.time() - start, 3)
+
+    def test_an_empty_answer_is_not_a_proof(self):
+        for name, body in (("a.ts", "const x = 1;\n"), ("b.cs", "// nothing\n")):
+            self.assertIn("does not prove", self.outline_err(name, body)[1])
+        self.assertEqual(self.outline_err("c.ts", "\n")[1], "")
+        text, err = self.outline_err("d.ts", "class A {\r\n}\r\n".encode("utf-16"))
+        self.assertIn("1-2 class A", text)
+        self.assertEqual(err, "")
+        text, err = self.outline_err("e.js", "const a = `;\nfunction b() {\n}\n")
+        self.assertIn("2-3 function b()", text)
+        self.assertIn("methods may be missing", err)
+
     def test_says_when_a_language_has_no_rule(self):
         with tempfile.TemporaryDirectory() as d:
             for name, body in (("a.cs", "public class A\n{\n    public void B()\n    {\n    }\n}\n"),
