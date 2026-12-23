@@ -1341,11 +1341,14 @@ def cmd_unpark(a):
 # 105 parked skills the lines alone put the right skill in the top three for 64%, the descriptions for 91% (2026-12-21).
 # Idea from a harvest of an open-source agent framework's BM25 tool router; written fresh.
 FIND_STOP = set("a an and are as at be by for from in into is it its of on or the this to use used when whenever with without not your you any".split())
+# C#, F#, C++ (C++17 too): the sign is the name. Without it one letter is left, and one letter is dropped as noise.
+# harvestwright: sickn33-agentic-awesome-skills https://github.com/sickn33/agentic-awesome-skills tier - 2026-12-23
+SIGN_NAME_RE = re.compile(r"(?<![^\W_])[a-z](?:\+\+|#)(?![^\W\d_]|[+#])")
 
 
 def _find_tokens(text):
     words = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 1 and w not in FIND_STOP]
-    return [w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w for w in words]
+    return SIGN_NAME_RE.findall(text.lower()) + [w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w for w in words]
 
 
 def _line_description(line):
