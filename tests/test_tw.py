@@ -1,15 +1,18 @@
 # harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
 # harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
 # harvestwright: alla-toon https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/toonify_token_optimization adopt-partly - 2026-12-03
+import errno
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "tokenwright" / "scripts"))
 import tw  # noqa: E402
@@ -101,8 +104,8 @@ class Score(unittest.TestCase):
             big = [s for s in sinks if s[0] == "big-output"][0]
             self.assertEqual(big[1], tw.tokens(30000))
 
-    def test_whole_read_hint_names_grep_for_code(self):
-        self.assertIn("def|class", tw.whole_read_hint("src/app.py"))
+    def test_whole_read_hint_names_outline_for_code(self):
+        self.assertIn("tw.py outline", tw.whole_read_hint("src/app.py"))
         self.assertIn("readwright", tw.whole_read_hint("docs/guide.md"))
 
     def test_carried_cost_counts_later_turns(self):
@@ -1157,9 +1160,137 @@ class Results(unittest.TestCase):
                         + self.ask(2, "claude-opus-5-6", "ls", ts=new) + self.got(2, "x" * 30, ts=new))
             data = json.loads(run("results", "--root", d, "--days", "5", "--json"))
             self.assertEqual((data["groups"][0]["requests"], data["groups"][0]["mean"]), (1, 30))
+            data = json.loads(run("results", "--root", d, "--days", "30000", "--json"))     # a date before 1970
+            self.assertEqual(data["groups"][0]["requests"], 2)
+            with self.assertRaisesRegex(SystemExit, "at most 36500"):
+                run("results", "--root", d, "--days", "1000000")
             self.assertIn("--limit must lie between 4000 and 128000", run("results", "--root", d, "--limit", "2000"))
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(tw.main(["results", "--root", d, "--limit", "200000"]), 2)
+
+
+class Outline(unittest.TestCase):
+    def rows(self, ext, *lines):
+        return tw.outline("\n".join(lines) + "\n", ext)[0]
+
+    def outline_err(self, *files):
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()) as err:
+            for name, body in files:
+                Path(d, name).write_bytes(body if isinstance(body, bytes) else body.encode("utf-8"))
+            return run("outline", *(str(Path(d, name)) for name, _ in files)), err.getvalue()
+
+    def test_python_is_parsed(self):
+        src = ("import x", "async def a():", "    def inner(): pass", "    return 1", "class B:", "    @property",
+               "    def c(self):", "        return 2", "if x:", "    def d(): pass")
+        self.assertEqual(self.rows(".py", *src), [(2, 4, 0), (5, 8, 0), (7, 8, 1), (10, 10, 0)])
+
+    def test_typescript_declarations_the_keyword_grep_misses(self):
+        src = ("export async function a(", "  x: string,", "): Promise<void> {", "  if (x) {", "  }", "}",
+               "export const b = async (y: number) => {", "  return y;", "};", "const plain = call((z) => z);",
+               "export interface C {", "  d(): void;", "}", "type E = 'x' | 'y';", "app.use = function use(fn) {", "};")
+        self.assertEqual([r[:2] for r in self.rows(".ts", *src)], [(1, 6), (7, 9), (11, 13), (14, 14), (15, 16)])
+
+    def test_methods_belong_to_their_class(self):
+        src = ("export default class A extends B {", "  x = 1;", "  static async *go() {", "    call(1) {", "  }",
+               "  get size(): number { return 1; }", "  #hid(a) {", "    foo(a);", "  }", "  handler = (e) => {", "  };", "}",
+               "after(1) {")
+        self.assertEqual(self.rows(".ts", *src), [(1, 12, 0), (3, 5, 1), (6, 6, 1), (7, 9, 1), (10, 11, 1)])
+
+    def test_a_type_over_several_lines_and_a_template_string(self):
+        src = ("export const Box: React.FC<{", "  a: string;", "}> = ({ a }) => {", "  return `", "<p>", "${a}</p>`;", "};",
+               "function next() {", "}")
+        self.assertEqual([r[:2] for r in self.rows(".tsx", *src)], [(1, 7), (8, 9)])
+
+    def test_rust_and_go_strings_that_start_further_left(self):
+        rust = ("pub(crate) async fn a() {", '    let s = r#"', "fn not_me() {", '"#;', "    done();", "}", "impl A {",
+                "    fn b(&self)", "    where", "        T: X,", "    {", "    }", "}")
+        self.assertEqual(self.rows(".rs", *rust), [(1, 6, 0), (7, 13, 0), (8, 12, 1)])
+        go = ("func (t *Tree) Find() int {", "walk:", "\tfor {", "\t\tx := `", "func no() {", "`", "\t}", "}", "type T struct {", "}")
+        self.assertEqual(self.rows(".go", *go), [(1, 8, 0), (9, 10, 0)])
+
+    def test_line_numbers_are_those_of_read_and_grep(self):
+        self.assertEqual(self.rows(".js", "// a\x0cb\u2028c", "function f() {", "}"), [(2, 3, 0)])
+        text = self.outline_err(("a.js", "class A {\r\n  go() {\r\n  }\r\n}\r\n"))[0]
+        self.assertEqual(text.splitlines()[1:], ["1-4 class A", "  2-3 go()"])
+
+    def test_match_counts_and_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            f, empty = Path(d, "a.go"), Path(d, "b.py")
+            f.write_text("func One() {\n}\n\nfunc Two() {\n}\n")
+            empty.write_text("")
+            text = run("outline", str(f), str(empty), "--match", "two")
+            self.assertIn("a.go: 5 lines, 1 of 2 entries\n4-5 func Two()\n", text)
+            self.assertIn("b.py: 0 lines, 0 of 0 entries", text)
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(tw.main(["outline", str(Path(d, "gone.py")), str(f)]), 1)
+            self.assertIn("gone.py", err.getvalue())
+
+    def test_python_too_deep_for_the_parser(self):
+        for body in ("x = ('a'" + " + 'a'" * 3000 + ")\n", "if x:\n    pass\n" + "elif x:\n    pass\n" * 3000):
+            text = self.outline_err(("deep.py", body + "def a():\n    pass\n"), ("next.js", "function b() {\n}\n"))[0]
+            self.assertRegex(text, r"\d+-\d+ def a\(\)\n.*next.js.*\n1-2 function b\(\)")
+
+    def test_strings_comments_and_templates_in_javascript(self):
+        self.assertEqual(self.rows(".js", "function a() {", "  const s = `", "}", "function fake() {", "}", "${x ? `}` : ''}`;",
+                                   "  return 1;", "}", "function b() {", "/*", "function old() {", "}", "  */", "  return 1;", "}"),
+                         [(1, 8, 0), (9, 15, 0)])
+        self.assertEqual(self.rows(".js", "const re = (x) => x === '`';", "function b() {", "  return /[/`]/.test(x) || a / b;",
+                                   "}", "function c() {", "}"), [(1, 1, 0), (2, 4, 0), (5, 6, 0)])
+        self.assertEqual(self.rows(".tsx", "const A = () => {", "  return <p>it's {/* a", "  b */}", "  </p>;", "};"), [(1, 5, 0)])
+
+    def test_quoted_modules_decorators_and_open_generics(self):
+        self.assertEqual(self.rows(".ts", "declare module '@vue/reactivity' {", "  interface A {", "  }", "}",
+                                   "declare global {", "}"), [(1, 4, 0), (2, 3, 1), (5, 6, 0)])
+        self.assertEqual(self.rows(".ts", "@Injectable({ a: b() }) export class B {", "  @Get('x') find() {", "  }", "  put<", "    T,",
+                                   "  >(a: T) {", "  }", "}", "const c =", "  (a) => {", "  };"),
+                         [(1, 8, 0), (2, 3, 1), (4, 7, 1), (9, 11, 0)])
+
+    def test_a_glob_in_jsx_text_opens_no_comment(self):
+        for tail in ("", "/* real */\n"):
+            code = "function A() {\n  return <p>src/*</p>;\n}\nfunction z() {\n  return 3;\n}\n" + tail
+            self.assertEqual(tw.outline(code, ".tsx"), ([(1, 3, 0), (4, 6, 0)], True))
+
+    def test_an_entry_goes_on_after_a_bracket_at_its_own_depth(self):
+        self.assertEqual(self.rows(".tsx", "function A({", "  a,", "}: P &", "  Q & {", "    b: 1;", "  }) {", "  return a;", "}",
+                                   "type X<T> = T extends {", "  a: 1;", "}", "  ? 1", "  : 2;", "const f = ({ a }) =>", "  a;"),
+                         [(1, 8, 0), (9, 13, 0), (14, 15, 0)])
+        self.assertEqual(self.rows(".ts", "const s = () => `", "  a", "`", "export const h: F<(a: 1) => 2> =", "  (t) => {", "  };",
+                                   "class A {", "  @Get(a(b(c()))) m() {", "  }", "}"),
+                         [(1, 3, 0), (4, 6, 0), (7, 10, 0), (8, 9, 1)])
+
+    def test_a_reader_that_stops_early(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d, "a.js")
+            f.write_text("function a() {\n}\n" * 20000)
+            with subprocess.Popen([sys.executable, tw.__file__, "outline", str(f)], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+                p.stdout.read(10)
+                p.stdout.close()
+                self.assertEqual(p.stderr.read(), b"")
+
+    def test_only_a_failed_write_means_that_the_reader_has_gone(self):
+        self.assertRaises(tw.ReaderGone, tw.to_stdout, mock.Mock(side_effect=OSError(errno.EINVAL, "x")))
+        self.assertRaises(OSError, tw.to_stdout, mock.Mock(side_effect=OSError(errno.ENOSPC, "x")))
+
+    def test_long_lines_stay_quick(self):
+        start = time.time()
+        for body in ("\\'" * 50000, "x = " + "[/aaaa]" * 140000):
+            self.assertEqual(tw.outline(body + "\nfunction z() {\n}\n", ".js"), ([(2, 3, 0)], False))
+        for body in ("class A {\n  a: a: " + "=<>" * 6600 + "\n}\n",
+                     "const m: Record<string,string> = {" + ",".join('"k":"a=<b>1</b>"' for _ in range(9000)) + "};\n"):
+            tw.outline(body, ".ts")
+        self.assertLess(time.time() - start, 30)        # not with the square of the length
+
+    def test_an_empty_answer_is_not_a_proof(self):
+        self.assertEqual(self.outline_err(("a.ts", "const x = 1;\n"), ("b.cs", "// nothing\n"))[1].count("does not prove"), 2)
+        self.assertEqual(self.outline_err(("c.ts", "\n"))[1], "")
+        self.assertRegex(self.outline_err(("d.ts", "class A {\r\n}\r\n".encode("utf-16")))[0], "1-2 class A")
+
+    def test_says_when_a_language_has_no_rule(self):
+        for name, body in (("a.cs", "public class A\n{\n    public void B()\n    {\n    }\n}\n"),
+                           ("old.py", "print 'x'\ndef f():\n    pass\n"), ("e.js", "const a = `;\nfunction b() {\n}\n")):
+            text, err = self.outline_err((name, body))
+            self.assertIn("1 of 1 entries", text)
+            self.assertIn("methods may be missing", err)
 
 
 if __name__ == "__main__":

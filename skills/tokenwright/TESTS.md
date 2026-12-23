@@ -4,6 +4,16 @@ Test runs for [SKILL.md](SKILL.md). Findings are in [RESEARCH.md](RESEARCH.md), 
 
 ## Runs
 
+### T-20261223-1 · 2026-12-23 · `tw.py outline` against a parser and against the keyword grep · Windows · 11,642/11,642 declarations
+- Question: does a listing of a code file's shape show what is in the file? The grep the skill recommended had been measured on one Python file.
+- Truth: the TypeScript compiler for JavaScript and TypeScript, `ast` for Python, a small lexer that matches braces for Go and Rust. Counted: declarations at file level and in class, `impl` and namespace bodies, in files over 6 KB (Go: 2 KB), tests left out.
+- Rules written on colbymchenry/codegraph (TypeScript, Rust) and this repository (Python), then repaired on what unseen projects and an independent check showed. Those sets no longer count: ky, express, vite, excalidraw, gin, ripgrep, httpx, hono, axios, webpack, cal.com, cobra, bat, aiohttp.
+- Unseen set for this version, scored once, 483 files, answers fixed before the run. Found by the grep and by outline: JavaScript and TypeScript (three.js, angular/components, react-router; 8,680) 10.4% and 100%; Go (chi; 238) 80.7% and 100%; Rust (clap; 2,175) none and 100%; Python (click; 549) 100% and 100%. Last line right for all but 5. After a third repair (a glob such as `src/*` in JSX text had hidden the rest of the file; the signature of a function could end it) all 11,642 are still found, now with every last line right.
+- 100% is not everything in a file. Functions held by a file-level object (`const api = { get() {} }`) or wrapped in a call (`memoize(() => ...)`) are not listed. Counting those and overload signatures, it finds 98.2% of 8,935 in the JavaScript and TypeScript of that set, and 90.6% of 11,104 on the older set with webpack and cal.com.
+- Before those repairs a `}` inside a template string ended a class early (a webpack class was cut at half its length), deep Python crashed the command, and an empty answer looked like a proof.
+- Size: the listing is 6% (JavaScript, TypeScript) to 12% (Go) of the text of those files; 3 to 15% over all sets. Not run: the eval suite. The skill's description did not change.
+- led to: C-20261223-2.
+
 ### T-20261222-1 · 2026-12-22 · unit tests, planted faults and transcript scans for 0.4.40 · Windows · 156/156
 - `tw.py results`: 19 of 19 planted faults are caught by the new tests (wrong model order, effort ignored, subagents mixed in, a limit not checked, lines asked for misread, and so on). A real run over 3,730 transcripts takes 20 s.
 - Prices, old table against new on the same 30 days: 1.70 times too high on Opus 5.5, 1.68 on Opus 5.6, 1.64 on Sonnet 5.6, 6.62 on Haiku 5.5, 1.51 over all; 3,855 Fable 5.2 calls had no price.

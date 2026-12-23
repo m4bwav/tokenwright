@@ -7,6 +7,7 @@ Commands
                           cache hit rate, 1h/5m writes, cache-bust sinks (idea: kitaekatt/plugins-kit cache-kit, MIT)
   repeats <transcripts..> find command sequences repeated across sessions: script candidates
   skill <dir>             token cost of a skill or plugin: what loads always, on trigger, on demand
+  outline <files...>      a code file's declarations with first and last line, for a ranged Read
   estimate <paths...>     rough token count of files (chars / 2.3)
   catalog <args...>       the whole skill catalog: forwards to tokenwright-catalog's tidy.py (lint, conflicts, park...)
   hook <pre|post>         hook entry point (reads the hook JSON on stdin); off unless TOKENWRIGHT_HOOKS is set
@@ -35,6 +36,8 @@ import sys
 if sys.argv[1:2] == ["hook"] and os.environ.get("TOKENWRIGHT_HOOKS", "").lower() not in ("warn", "block", "1", "on"):
     sys.exit(0)   # off by default: leave before the imports below, so an idle hook costs one bare interpreter start
 import argparse
+import ast
+import errno
 import hashlib
 import io
 import json
@@ -66,8 +69,21 @@ def tokens(n_chars):
     return int(math.ceil(round(n_chars / CHARS_PER_TOKEN, 6)))
 
 
+class ReaderGone(Exception):
+    """The program that read the output (`| head`) has stopped."""
+
+
+def to_stdout(write, *args):
+    try:
+        write(*args)
+    except OSError as e:
+        if e.errno not in (errno.EPIPE, errno.EINVAL):      # Windows calls a closed pipe EINVAL
+            raise
+        raise ReaderGone() from e
+
+
 def out(text):
-    sys.stdout.write(text.rstrip("\n") + "\n")
+    to_stdout(sys.stdout.write, text.rstrip("\n") + "\n")
 
 
 # ---------------------------------------------------------------- images
@@ -327,7 +343,7 @@ def result_groups(root, days=0, by_version=False):
     result counts once, also when a resumed session repeats it. No command text and no output text is kept."""
     import datetime
     import time as _t
-    since = (datetime.datetime.fromtimestamp(_t.time() - days * 86400, datetime.timezone.utc)
+    since = ((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days))
              .strftime("%Y-%m-%dT%H:%M:%S") if days else "")
     groups, seen, files = {}, set(), 0
     for f in sorted(Path(root).rglob("*.jsonl")):
@@ -429,6 +445,8 @@ def cmd_results(a):
     if not INLINE_RANGE[0] <= a.limit <= INLINE_RANGE[1]:
         out("--limit must lie between %d and %d, the values Claude Code accepts" % INLINE_RANGE)
         return 2
+    if a.days > 36500:
+        sys.exit("--days must be at most 36500 (0: all)")
     by_version = a.by == "version"
     groups, files = result_groups(root, a.days, by_version)
     rows = {k: result_stats(g, a.limit) for k, g in groups.items()}
@@ -476,6 +494,210 @@ def cmd_results(a):
     out("kept out: the share of shell text that an inline limit of %d characters would have left in a file "
         "(`bashOutputMaxChars`). An upper bound: a result that the agent opens again comes back" % a.limit)
     return 0
+
+
+# ---------------------------------------------------------------- outline
+# harvestwright: ishandutta2007-code-knowledge-graph https://github.com/ishandutta2007/Code-Knowledge-Graph tier - 2026-12-23
+# (a symbol list with start and end lines in front of a ranged read; written fresh, no index and no parser to install)
+
+_JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+_NAME = r"[\w$]+"
+_JS_FN = r"(?:async\s+)?(?:function\b|class\b|(?:<.*>\s*)?\(|<$|%s\s*=>)" % _NAME
+_OUTLINE = {        # what opens an entry at file level (or in a class body), and which entries hold more of them
+    "js": (re.compile(r"(?:(?:export|default|declare|abstract|async)\s+)*(?:function\b|(?:class|interface|(?:const\s+)?enum|namespace|module)\s+['\"]?%s"
+                      r"|class\s*\{|global\s*\{|type\s+%s(?:.*=|\s*<)|(?:const|let|var)\s+%s\s*(?::.*)?=\s*%s)|export\s+default\s+%s"
+                      r"|%s(?:\.%s)+\s*=\s*%s" % (_NAME, _NAME, _NAME, _JS_FN, _JS_FN, _NAME, _NAME, _JS_FN)),
+           re.compile(r"(?:(?:public|private|protected|static|override|readonly|abstract|declare|async|get|set|accessor)\s+)*"
+                      r"(?:\*\s*)?(?:#?%s|\[.+?\]|'.+?'|\".+?\")(?:\?|!)?(?:\s*(?:<.*>)?\(|<$|\s*(?::.*)?=\s*%s)" % (_NAME, _JS_FN)),
+           re.compile(r"(?:.*[\s=(])?class\b|(?:export\s+|declare\s+)*(?:namespace|module|global)\b")),
+    "go": (re.compile(r"func\b|type\s+\w+"), None, None),
+    "rs": (re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:(?:default|const|async|unsafe|extern(?:\s+'s')?)\s+)*"
+                      r"(?:(?:fn|struct|enum|trait|union|mod|type)\s+\w+|impl\b|macro_rules!)"), None,
+           re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:trait|impl|mod)\b")),
+}
+_TEXT = {           # comments and strings: cut first, because their lines may start further left than the code
+    "go": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|`[^`]*`|\"(?:\\.|[^\"\\\n])*(?:\"|(?=\n)|\Z)|'(?:\\.|[^'\\\n]){1,12}'", re.S),
+    "rs": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|r(#*)\".*?\"\1|\"(?:\\.|[^\"\\])*(?:\"|\Z)|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\\n])'", re.S),
+    "js": re.compile(r"//[^\n]*|/\*|[`{}'\"/]"),
+}
+_LITERAL = {'"': re.compile(r"\"(?:\\.|[^\"\\\n])*\"", re.S), "'": re.compile(r"'(?:\\.|[^'\\\n])*'", re.S),
+            "/": re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n]){0,500}\]|[^/\\\[\n]){1,1000}/")}
+_TEMPLATE = re.compile(r"\\.|`|\$\{", re.S)
+_BEFORE_REGEX = re.compile(r"(?:[=(,:;!&|?{\[+*%~^-]|=>|\b(?:return|typeof|case|in|of|throw|else|yield|await))\s*\Z")
+_ANY_DECL = re.compile(r"(?:[a-z]+\s+)*(?:def|class|function|func|fn|fun|interface|type|enum|struct|trait|impl|record|module|namespace)\s+\w")
+
+
+def _indent(line):
+    line = line.expandtabs(4)
+    return len(line) - len(line.lstrip())
+
+
+def _block_end(lines, i):
+    """Last line of the entry that starts at line i, read from the indentation: a deeper line, or a closing bracket at
+    the same depth, still belongs to it."""
+    base, end, closed = _indent(lines[i]), i, False
+    for j in range(i + 1, len(lines)):
+        text = lines[j].strip()
+        if not text:
+            continue
+        near = _indent(lines[j]) - base
+        if near < 0 or (near == 0 and not re.match(r"[)}\]>|&{?:]|where\b|\w+:$", text)) or (closed and text[0] not in "|&?:>"):
+            break
+        end = j     # `}: Props &` or `}) =>` is still the signature; a type may go on with `| B` or `: B`
+        closed = near == 0 and text[0] == "}" and text[-1] not in "{(&|:<,=?" and text[-2:] != "=>"
+    return end
+
+
+def _cut(text):
+    """What stands in for a comment or string: its line breaks. What follows it on its last line keeps the indent of
+    that line after a comment, and counts as deep inside after a string, wherever it starts."""
+    n = text.count("\n")
+    if text[:2] in ("//", "/*"):
+        return "\n" * n + re.match(r"\s*", text[text.rfind("\n") + 1:]).group() if n else ""
+    return "\n" * n + " " * 400 + "'s'" if n else "'s'"
+
+
+def _cut_js(text):
+    """JavaScript without its comments, strings, regexes and template strings; None when the backquotes do not pair or
+    too much of the text looks like strings that never close."""
+    parts, pos, done, start, close, waste = [], 0, 0, 0, 0, 0
+    depth = []          # one number per open template string: 0 in its text, else the braces open since its `${`
+    while True:
+        m = (_TEMPLATE if depth and not depth[-1] else _TEXT["js"]).search(text, pos)
+        if not m:
+            return None if depth else "".join(parts) + text[done:]
+        t, pos = m.group(), m.end()
+        if depth and not depth[-1]:
+            if t == "${":
+                depth[-1] = 1
+            elif t == "`":
+                depth.pop()
+                if not depth:
+                    parts += text[done:start], _cut(text[start:pos])
+                    done = pos
+        elif t in "{}":
+            if depth:
+                depth[-1] += 1 if t == "{" else -1
+        elif t == "`":
+            start = start if depth else m.start()
+            depth.append(0)
+        else:
+            if t == "/*":       # in JSX text (`<b>src/*</b>`) it opens no comment: nothing closes it, or not on that line
+                close = text.find("*/", pos) if -1 < close < pos else close
+                if close < 0 or (re.match(r"[\w.>@*-]", text[max(0, m.start() - 1)]) and "\n" in text[pos:close]):
+                    continue
+                pos = re.compile(r"[ \t]*").match(text, close + 2).end()
+            elif t in _LITERAL:
+                if t == "/" and not _BEFORE_REGEX.search(text[max(0, m.start() - 80):m.start()]):
+                    continue    # a division, or the end of a JSX tag
+                whole = _LITERAL[t].match(text, m.start())
+                if not whole:   # an apostrophe in JSX text
+                    line = text.find("\n", pos)
+                    waste += 50_000 if t == "/" else (line if line > 0 else len(text)) - pos
+                    if waste > 5_000_000:
+                        return None
+                    continue
+                pos = whole.end()
+            if not depth:
+                parts += text[done:m.start()], _cut(text[m.start():pos])
+                done = pos
+
+
+def _undecorated(text):
+    """The line without the decorators (`@Get('x') `) it starts with."""
+    while re.match(r"@[\w$]", text):
+        text, level = re.sub(r"^@[\w$.]+\s*", "", text), 0
+        for k, c in enumerate(text if text[:1] == "(" else ""):
+            level += (c == "(") - (c == ")")
+            if not level:
+                break
+        text = text[k + 1:].lstrip() if text[:1] == "(" else text
+    return text
+
+
+def _outline_python(text):
+    rows = []
+
+    def walk(body, depth):
+        for n in body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                rows.append((n.lineno, n.end_lineno, depth))
+                if isinstance(n, ast.ClassDef):
+                    walk(n.body, depth + 1)
+            else:       # a def inside `if` or `try` at file or class level
+                for part in ("body", "handlers", "orelse", "finalbody"):
+                    walk(getattr(n, part, []), depth)
+    walk(ast.parse(text).body, 0)
+    return rows
+
+
+def _outline_lines(lines, lang):
+    top, member, holds = _OUTLINE[lang]
+    rows, i, inside = [], 0, []      # inside: (last line, indent of its members, depth, their rule) of each open body
+    while i < len(lines):
+        text = _undecorated(lines[i].strip()[:300])
+        while inside and i > inside[-1][0]:
+            inside.pop()
+        want = inside[-1][1] if inside else 0
+        rule = inside[-1][3] if inside else top
+        if lang == "js" and re.match(r"(?:export\s+)?(?:const|let|var)\s+%s\s*(?::(?:[^=]|=>)*)?=?$" % _NAME, text):
+            text = " ".join(x.strip() for x in lines[i:min(_block_end(lines, i) + 1, i + 40)])[:2000]  # a type or a value on the next lines
+        if not text or _indent(lines[i]) != want or not rule or not rule.match(text):
+            i += 1
+            continue
+        end = _block_end(lines, i)
+        rows.append((i + 1, end + 1, len(inside)))
+        if holds and holds.match(text) and end > i:
+            first = next((j for j in range(i + 1, end) if lines[j].strip() and _indent(lines[j]) > want), None)
+            if first is not None:
+                in_class = member and re.search(r"\bclass\b", text)
+                inside.append((end, _indent(lines[first]), len(inside) + 1, member if in_class else top))
+            i += 1
+        else:
+            i = end + 1
+    return rows
+
+
+def outline(text, ext):
+    """(rows, exact): rows of (first line, last line, depth) for the declarations of a code file. exact is False when
+    the language has no rule of its own, or the file could not be read by it, and only lines that open with a keyword
+    such as `class` or `func` are found."""
+    try:
+        if ext in (".py", ".pyi"):
+            return _outline_python(text), True
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        pass
+    lang = "js" if ext in _JS else ext[1:]
+    if lang in _OUTLINE:
+        code = _cut_js(text) if lang == "js" else _TEXT[lang].sub(lambda m: _cut(m.group()), text)
+        if code is not None:
+            return _outline_lines(code.split("\n"), lang), True
+    lines = text.split("\n")       # not splitlines(): it also breaks at form feeds, and Read and grep do not
+    return [(i + 1, _block_end(lines, i) + 1, 0) for i, x in enumerate(lines) if _ANY_DECL.match(x.strip()[:300])], False
+
+
+def cmd_outline(a):
+    failed = 0
+    for p in a.paths:
+        try:
+            data = Path(p).read_bytes()
+        except OSError as e:
+            print("outline: %s: %s" % (p, e.strerror or e), file=sys.stderr)
+            failed = 1
+            continue
+        text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
+        text = text.replace("\r\n", "\n").replace("\r", " ")
+        lines = text.split("\n")
+        rows, exact = outline(text, Path(p).suffix.lower())
+        shown = [r for r in rows if not a.match or a.match.lower() in lines[r[0] - 1].lower()]
+        out("%s: %d lines, %d of %d entries" % (p, len(lines) - (lines[-1] == ""), len(shown), len(rows)))
+        for first, last, depth in shown:
+            sig = re.sub(r"\s*[{:]$", "", lines[first - 1].strip())
+            out("%s%d-%d %s" % ("  " * depth, first, last, sig if len(sig) <= 110 else sig[:107] + "..."))
+        if text.strip() and not (rows and exact):
+            print("outline: %s: %s" % (p, "only lines that start with a keyword (class, func, ...); methods may be missing"
+                  if rows else "nothing found, which does not prove that the file declares nothing"), file=sys.stderr)
+    return failed
 
 
 # ---------------------------------------------------------------- changed
@@ -670,11 +892,10 @@ CODE_EXTS = (".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".cs", 
 
 
 def whole_read_hint(fp):
-    """Fix hint for a whole read: code files get the def/class grep, other files the search hint."""
-    # harvestwright: acs-lean-ctx https://github.com/yvgude/lean-ctx note - 2026-12-04
-    # (def/class grep 387 tokens vs 14668 for a whole read of tw.py)
+    """Fix hint for a whole read: code files get the outline, other files the search hint."""
+    # harvestwright: acs-lean-ctx https://github.com/yvgude/lean-ctx note - 2026-12-04 (list the symbols first)
     if str(fp).lower().endswith(CODE_EXTS):
-        return "grep -nE '^\\s*(def|class|function|func) ' for the shape, then Read offset/limit"
+        return "tw.py outline FILE for the shape, then Read offset/limit"
     return "search first (Grep -n with -C), then Read offset/limit; or readwright outline"
 
 def score(path):
@@ -1916,6 +2137,10 @@ def main(argv=None):
     s.add_argument("paths", nargs="+")
     s.add_argument("--total-only", action="store_true")
     s.set_defaults(fn=cmd_estimate)
+    s = sub.add_parser("outline", help="a code file's declarations with first and last line, for a ranged Read")
+    s.add_argument("paths", nargs="+")
+    s.add_argument("--match", metavar="TEXT", help="only entries whose first line contains TEXT")
+    s.set_defaults(fn=cmd_outline)
     s = sub.add_parser("startdocs", help="size the docs every session loads whole; flag ones near the Read spill limit")
     s.add_argument("paths", nargs="*")
     s.add_argument("--root", default=".")
@@ -1977,4 +2202,10 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+        to_stdout(sys.stdout.flush)
+    except ReaderGone:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        code = 0
+    sys.exit(code)
