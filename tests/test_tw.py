@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -1163,8 +1164,6 @@ class Results(unittest.TestCase):
 
 
 class Outline(unittest.TestCase):
-    """`tw.py outline`: declarations with first and last line."""
-
     def rows(self, ext, *lines):
         return [(a, b, d) for a, b, d in tw.outline("\n".join(lines) + "\n", ext)[0]]
 
@@ -1250,12 +1249,36 @@ class Outline(unittest.TestCase):
                                    "  >(a: T) {", "  }", "}", "const c =", "  (a) => {", "  };"),
                          [(1, 8, 0), (2, 3, 1), (4, 7, 1), (9, 11, 0)])
 
+    def test_a_glob_in_jsx_text_opens_no_comment(self):
+        for tail in ("", "/* real */\n"):
+            code = "function A() {\n  return <p>src/*</p>;\n}\nfunction z() {\n  return 3;\n}\n" + tail
+            self.assertEqual(tw.outline(code, ".tsx"), ([(1, 3, 0), (4, 6, 0)], True))
+
+    def test_an_entry_goes_on_after_a_bracket_at_its_own_depth(self):
+        self.assertEqual(self.rows(".tsx", "function A({", "  a,", "}: P &", "  Q & {", "    b: 1;", "  }) {", "  return a;", "}",
+                                   "type X<T> = T extends {", "  a: 1;", "}", "  ? 1", "  : 2;", "const f = ({ a }) =>", "  a;"),
+                         [(1, 8, 0), (9, 13, 0), (14, 15, 0)])
+        self.assertEqual(self.rows(".ts", "const s = () => `", "  a", "`", "export const h: F<(a: 1) => 2> =", "  (t) => {", "  };",
+                                   "class A {", "  @Get(a(b(c()))) m() {", "  }", "}"),
+                         [(1, 3, 0), (4, 6, 0), (7, 10, 0), (8, 9, 1)])
+
+    def test_a_reader_that_stops_early(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d, "a.js")
+            f.write_text("function a() {\n}\n" * 20000)
+            with subprocess.Popen([sys.executable, tw.__file__, "outline", str(f)], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+                p.stdout.read(10)
+                p.stdout.close()
+                self.assertEqual(p.stderr.read(), b"")
+
     def test_long_lines_stay_quick(self):
         start = time.time()
+        for body in ("\\'" * 50000, "x = " + "[/aaaa]" * 140000):
+            self.assertEqual(tw.outline(body + "\nfunction z() {\n}\n", ".js"), ([(2, 3, 0)], False))
         for body in ("class A {\n  a: a: " + "=<>" * 6600 + "\n}\n",
                      "const m: Record<string,string> = {" + ",".join('"k":"a=<b>1</b>"' for _ in range(9000)) + "};\n"):
             tw.outline(body, ".ts")
-        self.assertLess(time.time() - start, 3)
+        self.assertLess(time.time() - start, 30)        # not with the square of the length
 
     def test_an_empty_answer_is_not_a_proof(self):
         for name, body in (("a.ts", "const x = 1;\n"), ("b.cs", "// nothing\n")):
