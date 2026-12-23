@@ -2,6 +2,18 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261223-3 · 2026-12-23 · `tw.py outline`: a code file's shape with line ranges (0.4.44)
+- because: T-20261223-1. The recommended `def|class|function|func` grep found 6 to 10% of the declarations in JavaScript and TypeScript of unseen projects, none in Rust and no `async def`. The idea of a symbol list with start and end lines is from Ishan Dutta's Code-Knowledge-Graph (https://github.com/ishandutta2007/Code-Knowledge-Graph).
+- files: scripts/tw.py, tests, SKILL.md, references/tw-commands.md, references/habits.md, README, TESTS.md
+- New command `tw.py outline <files> [--match TEXT]`: each declaration with first and last line, methods under their class. It found all 11,642 declarations at file level and in classes in six projects it was not tuned on (Python, JavaScript, TypeScript, Go, Rust), for 3 to 15% of a file's text. Functions inside file-level objects or wrapped in a call are not listed; with them it finds 90.6 to 98.2% in JavaScript and TypeScript. Other languages get keyword lines only, with a note on stderr.
+- The hint for a whole read of a code file names `tw.py outline` instead of the grep.
+
+### C-20261223-2 · 2026-12-23 · What pasted input costs, and when a model call per piece pays (0.4.44)
+- because: R-20261223-1 (Zhang, Kraska, Khattab, Recursive Language Models, https://arxiv.org/abs/2512.24601): Claude Code with the input as a file cost under half as much as with it pasted and scored no lower; model calls per piece helped only where nearly every line needs a judgement.
+- files: references/habits.md, references/subagents.md, RESEARCH.md
+- habits.md: "Don't paste what a file holds" now covers a long input and carries the measured cost.
+- subagents.md: when a model call per piece pays, and why a second level of subagents is no safe gain.
+
 ### C-20261223-1 · 2026-12-23 · A split keeps the core of the frequent task in the body (0.4.43)
 - because: L-010. A guide cut from 28 KB to 12.7 KB pointed to a page for its most frequent task. A small model named the page, did not open it and left out the one command the task needs.
 - files: ../tokenwright-skills/SKILL.md (checklist, Body), LEARNINGS.md, ../tokenwright-catalog/evergreen.json (an outdated version field is gone), version fields
