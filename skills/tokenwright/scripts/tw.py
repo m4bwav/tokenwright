@@ -37,6 +37,7 @@ if sys.argv[1:2] == ["hook"] and os.environ.get("TOKENWRIGHT_HOOKS", "").lower()
     sys.exit(0)   # off by default: leave before the imports below, so an idle hook costs one bare interpreter start
 import argparse
 import ast
+import errno
 import hashlib
 import io
 import json
@@ -500,14 +501,14 @@ _OUTLINE = {        # what opens an entry at file level (or in a class body), an
            re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:trait|impl|mod)\b")),
 }
 _TEXT = {           # comments and strings: cut first, because their lines may start further left than the code
-    "go": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|`[^`]*`|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])+'", re.S),
-    "rs": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|r(#*)\".*?\"\1|\"(?:\\.|[^\"\\])*\"|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\\n])'", re.S),
-    "js": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|[`{}]"
-                     r"|/(?:\\.|\[(?:\\.|[^\]\\\n]){0,500}\]|[^/\\\[\n]){1,1000}/", re.S),
+    "go": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|`[^`]*`|\"(?:\\.|[^\"\\\n])*(?:\"|(?=\n)|\Z)|'(?:\\.|[^'\\\n]){1,12}'", re.S),
+    "rs": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|r(#*)\".*?\"\1|\"(?:\\.|[^\"\\])*(?:\"|\Z)|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\\n])'", re.S),
+    "js": re.compile(r"//[^\n]*|/\*|[`{}'\"/]"),
 }
+_LITERAL = {'"': re.compile(r"\"(?:\\.|[^\"\\\n])*\"", re.S), "'": re.compile(r"'(?:\\.|[^'\\\n])*'", re.S),
+            "/": re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n]){0,500}\]|[^/\\\[\n]){1,1000}/")}
 _TEMPLATE = re.compile(r"\\.|`|\$\{", re.S)
 _BEFORE_REGEX = re.compile(r"(?:[=(,:;!&|?{\[+*%~^-]|=>|\b(?:return|typeof|case|in|of|throw|else|yield|await))\s*\Z")
-_DECORATORS = re.compile(r"(?:@[\w$.]+(?:\((?:[^()]|\([^()]*\))*\))?\s+)+")
 _ANY_DECL = re.compile(r"(?:[a-z]+\s+)*(?:def|class|function|func|fn|fun|interface|type|enum|struct|trait|impl|record|module|namespace)\s+\w")
 
 
@@ -519,17 +520,16 @@ def _indent(line):
 def _block_end(lines, i):
     """Last line of the entry that starts at line i, read from the indentation: a deeper line, or a closing bracket at
     the same depth, still belongs to it."""
-    base, end = _indent(lines[i]), i
+    base, end, closed = _indent(lines[i]), i, False
     for j in range(i + 1, len(lines)):
         text = lines[j].strip()
         if not text:
             continue
         near = _indent(lines[j]) - base
-        if near < 0 or (near == 0 and not re.match(r"[)}\]>|&{]|where\b|\w+:$", text)):
+        if near < 0 or (near == 0 and not re.match(r"[)}\]>|&{?:]|where\b|\w+:$", text)) or (closed and text[0] not in "|&?:>"):
             break
-        end = j
-        if near == 0 and text[0] == "}" and text[-1] not in "{(":
-            break
+        end = j     # `}: Props &` or `}) =>` is still the signature; a type may go on with `| B` or `: B`
+        closed = near == 0 and text[0] == "}" and text[-1] not in "{(&|:<,=?" and text[-2:] != "=>"
     return end
 
 
@@ -539,12 +539,13 @@ def _cut(text):
     n = text.count("\n")
     if text[:2] in ("//", "/*"):
         return "\n" * n + re.match(r"\s*", text[text.rfind("\n") + 1:]).group() if n else ""
-    return "\n" * n + " " * 400 if n else "'s'"
+    return "\n" * n + " " * 400 + "'s'" if n else "'s'"
 
 
 def _cut_js(text):
-    """JavaScript without its comments, strings, regexes and template strings; None when the backquotes do not pair."""
-    parts, pos, done, start = [], 0, 0, 0
+    """JavaScript without its comments, strings, regexes and template strings; None when the backquotes do not pair or
+    too much of the text looks like strings that never close."""
+    parts, pos, done, start, close, waste = [], 0, 0, 0, 0, 0
     depth = []          # one number per open template string: 0 in its text, else the braces open since its `${`
     while True:
         m = (_TEMPLATE if depth and not depth[-1] else _TEXT["js"]).search(text, pos)
@@ -565,11 +566,38 @@ def _cut_js(text):
         elif t == "`":
             start = start if depth else m.start()
             depth.append(0)
-        elif t[0] == "/" and t[1] not in "/*" and not _BEFORE_REGEX.search(text[max(0, m.start() - 80):m.start()]):
-            pos = m.start() + 1         # a division, or the end of a JSX tag
-        elif not depth:
-            parts += text[done:m.start()], _cut(t)
-            done = pos
+        else:
+            if t == "/*":       # in JSX text (`<b>src/*</b>`) it opens no comment: nothing closes it, or not on that line
+                close = text.find("*/", pos) if -1 < close < pos else close
+                if close < 0 or (re.match(r"[\w.>@*-]", text[max(0, m.start() - 1)]) and "\n" in text[pos:close]):
+                    continue
+                pos = re.compile(r"[ \t]*").match(text, close + 2).end()
+            elif t in _LITERAL:
+                if t == "/" and not _BEFORE_REGEX.search(text[max(0, m.start() - 80):m.start()]):
+                    continue    # a division, or the end of a JSX tag
+                whole = _LITERAL[t].match(text, m.start())
+                if not whole:   # an apostrophe in JSX text
+                    line = text.find("\n", pos)
+                    waste += 50_000 if t == "/" else (line if line > 0 else len(text)) - pos
+                    if waste > 5_000_000:
+                        return None
+                    continue
+                pos = whole.end()
+            if not depth:
+                parts += text[done:m.start()], _cut(text[m.start():pos])
+                done = pos
+
+
+def _undecorated(text):
+    """The line without the decorators (`@Get('x') `) it starts with."""
+    while re.match(r"@[\w$]", text):
+        text, level = re.sub(r"^@[\w$.]+\s*", "", text), 0
+        for k, c in enumerate(text if text[:1] == "(" else ""):
+            level += (c == "(") - (c == ")")
+            if not level:
+                break
+        text = text[k + 1:].lstrip() if text[:1] == "(" else text
+    return text
 
 
 def _outline_python(text):
@@ -592,12 +620,12 @@ def _outline_lines(lines, lang):
     top, member, holds = _OUTLINE[lang]
     rows, i, inside = [], 0, []      # inside: (last line, indent of its members, depth, their rule) of each open body
     while i < len(lines):
-        text = _DECORATORS.sub("", lines[i].strip()[:300], 1) if lang == "js" else lines[i].strip()[:300]
+        text = _undecorated(lines[i].strip()[:300])
         while inside and i > inside[-1][0]:
             inside.pop()
         want = inside[-1][1] if inside else 0
         rule = inside[-1][3] if inside else top
-        if lang == "js" and re.match(r"(?:export\s+)?(?:const|let|var)\s+%s\s*(?::[^=]*|=)$" % _NAME, text):
+        if lang == "js" and re.match(r"(?:export\s+)?(?:const|let|var)\s+%s\s*(?::(?:[^=]|=>)*)?=?$" % _NAME, text):
             text = " ".join(x.strip() for x in lines[i:min(_block_end(lines, i) + 1, i + 40)])[:2000]  # a type or a value on the next lines
         if not text or _indent(lines[i]) != want or not rule or not rule.match(text):
             i += 1
@@ -2162,4 +2190,12 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+        sys.stdout.flush()
+    except OSError as e:
+        if e.filename or e.errno not in (errno.EPIPE, errno.EINVAL):
+            raise
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)    # the reader (`| head`) has gone; Windows calls that EINVAL
+        code = 0
+    sys.exit(code)
