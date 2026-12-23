@@ -1024,6 +1024,47 @@ class TestParking(Base):
         run("unpark", "feed-scan", "--project", self.proj)
         self.assertTrue(tidy.is_link(os.path.join(self.user, "feed-scan")))
 
+    def test_a_damaged_settings_or_manifest_is_refused_not_replaced(self):
+        # harvestwright: mini-agent https://github.com/MiniMax-AI/Mini-Agent tier - 2026-12-22 (its note tool reads a
+        # damaged file as empty, then saves over it; `unpark` did the same to settings.json)
+        skill(self.user, "painter", PAINT)
+        skill(self.user, "walker", FEED)
+        cache = os.path.join(self.cfg("plugins"), "cache", "mk", "plug", "1.0")
+        skill(os.path.join(cache, "skills"), "plug-one", FEED)
+        write(os.path.join(self.cfg("plugins"), "installed_plugins.json"),
+              json.dumps({"version": 2, "plugins": {"plug@mk": [{"scope": "user", "installPath": cache}]}}))
+        settings, manifest = self.cfg("settings.json"), tidy.manifest_path("user")
+        write(settings, json.dumps({"permissions": {"deny": ["Read(.env)"]}}))
+
+        def refused(path, raw, *argv):
+            with open(path, "rb") as fh:
+                good = fh.read()
+            with open(path, "wb") as fh:
+                fh.write(raw)
+            rc, text = run(*argv, "--project", self.proj)
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), raw, argv)
+            self.assertEqual((rc, text[:8]), (1, "refused:"), (argv, text))
+            with open(path, "wb") as fh:
+                fh.write(good)
+
+        bad = [b'{"permissions": {"deny": ["Read(.env)"]},}', b'{"a": ', b"\xef\xbb\xbf{}", b"", b"[]"]
+        for raw in bad:
+            refused(settings, raw, "park", "--plugin", "plug")
+            refused(settings, raw, "park", "painter", "--soft")
+        self.assertEqual(run("park", "painter", "--soft", "--project", self.proj)[0], 0)
+        self.assertEqual(run("park", "--plugin", "plug", "--project", self.proj)[0], 0)
+        for raw in bad:
+            refused(settings, raw, "unpark", "painter")
+            refused(settings, raw, "unpark", "plug:plug-one")
+            for argv in (("park", "walker"), ("unpark", "painter"), ("parked", "index"), ("parked", "list")):
+                refused(manifest, raw, *argv)
+        self.assertTrue(os.path.isfile(os.path.join(self.user, "walker", "SKILL.md")))  # refused before the folder moved
+        self.assertEqual(sorted(tidy.load_manifest("user")), ["painter", "plug:plug-one"])
+        run("unpark", "painter", "--project", self.proj)
+        with open(settings, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["permissions"], {"deny": ["Read(.env)"]})
+
     def test_soft_plugin_and_project_scope(self):
         skill(self.user, "painter", PAINT)
         rc, _ = run("park", "painter", "--soft", "--project", self.proj)

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # changed: harvestwright: 2608.12610 https://arxiv.org/abs/2608.12610 tier - 2026-12-16 (ST026 bid)
 # changed: harvestwright: 2607.09197 https://arxiv.org/abs/2607.09197 tier - 2026-12-17 (conflicts --stability)
+# changed: harvestwright: mini-agent https://github.com/MiniMax-AI/Mini-Agent tier - 2026-12-22 (read_json_to_edit)
 """tidy.py (tokenwright-catalog, formerly skill-tidy): keep an agent's skill catalog cheap and unambiguous.
 
 Standard library only (Python 3.8+), Windows, macOS and Linux. Every rule and number cites its evidence in
@@ -80,6 +81,21 @@ def read_json(path, default=None):
             return json.load(f)
     except (OSError, ValueError):
         return default
+
+
+def read_json_to_edit(path):
+    """The JSON object in a file that is about to be changed and written back; {} when there is no file. A file that
+    is there but cannot be read as an object is refused: read as empty, all it holds would be lost in the write."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as ex:
+        raise ValueError("%s cannot be read as JSON (%s), so nothing was changed; repair it and run this again" % (path, ex))
+    if not isinstance(data, dict):
+        raise ValueError("%s does not hold a JSON object, so nothing was changed; repair it and run this again" % path)
+    return data
 
 
 def today():
@@ -857,8 +873,7 @@ def manifest_path(scope, project=None):
 
 
 def load_manifest(scope, project=None):
-    m = read_json(manifest_path(scope, project), {}) or {}
-    return m if isinstance(m, dict) else {}
+    return read_json_to_edit(manifest_path(scope, project))
 
 
 def save_manifest(scope, project, m):
@@ -1036,7 +1051,7 @@ def park_plugin(plugin, scope="user", project=None, group=None):
     reg = read_json(os.path.join(claude_dir(), "plugins", "installed_plugins.json"), {}) or {}
     key = next((k_ for k_ in (reg.get("plugins") or {}) if k_.split("@")[0] == plugin), plugin)
     p = os.path.join(claude_dir(), "settings.json")
-    cur = read_json(p, {}) or {}
+    cur, m = read_json_to_edit(p), load_manifest(scope, project)  # both before the first write
     bdir = os.path.join(state_dir(), "backups", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(bdir, exist_ok=True)
     if os.path.exists(p):
@@ -1047,7 +1062,6 @@ def park_plugin(plugin, scope="user", project=None, group=None):
     with open(p, "w", encoding="utf-8") as fh:
         json.dump(cur, fh, indent=2)
         fh.write("\n")
-    m = load_manifest(scope, project)
     added = []
     for _, g in roots:
         for f in sorted(glob.glob(g)):
@@ -1068,7 +1082,7 @@ def unpark(name, scope="user", project=None):
         raise ValueError("%s is not parked (%s)" % (name, manifest_path(scope, project)))
     if e["mode"] == "soft":
         p = os.path.join(claude_dir(), "settings.json")
-        cur = read_json(p, {}) or {}
+        cur = read_json_to_edit(p)
         (cur.get("skillOverrides") or {}).pop(e["name"], None)
         with open(p, "w", encoding="utf-8") as fh:
             json.dump(cur, fh, indent=2)
@@ -1076,7 +1090,7 @@ def unpark(name, scope="user", project=None):
     elif e["mode"] == "plugin":
         key = e["origin"].split(":", 1)[1]
         p = os.path.join(claude_dir(), "settings.json")
-        cur = read_json(p, {}) or {}
+        cur = read_json_to_edit(p)
         (cur.get("enabledPlugins") or {})[key] = True
         with open(p, "w", encoding="utf-8") as fh:
             json.dump(cur, fh, indent=2)
@@ -1380,7 +1394,11 @@ def parked_find(index_path, query, top=3):
 
 def cmd_parked(a):
     project = a.project or os.getcwd()
-    m = load_manifest(a.scope, project)
+    try:
+        m = {} if a.action == "find" else load_manifest(a.scope, project)  # find reads PARKED.md only
+    except ValueError as ex:
+        print("refused: %s" % ex)
+        return 1
     if a.action == "forget":
         if len(a.args) != 1:
             print("usage: parked forget NAME")
@@ -1659,7 +1677,11 @@ def _loadable(project=None):
         for f in sorted(glob.glob(g)):
             n = parse_skill(f)["name"]
             add("%s:%s" % (plugin, n), n, f)
-    for nm, e in load_manifest("user", project).items():
+    try:
+        parked = load_manifest("user", project)
+    except ValueError:
+        parked = {}  # only read here, never written back
+    for nm, e in parked.items():
         add(nm, nm.split(":")[-1], os.path.join(e.get("path", ""), "SKILL.md"))
     return names, files
 
@@ -1845,10 +1867,7 @@ def set_description(path, new_desc):
 def merge_skill_overrides(entries):
     """Merge {name: state} into ~/.claude/settings.json skillOverrides, with a backup. Never touches other keys."""
     p = os.path.join(claude_dir(), "settings.json")
-    cur = read_json(p, None)
-    if cur is None and os.path.exists(p):
-        raise ValueError("%s is not valid JSON; refusing to rewrite it" % p)
-    cur = cur or {}
+    cur = read_json_to_edit(p)
     bdir = os.path.join(state_dir(), "backups", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(bdir, exist_ok=True)
     if os.path.exists(p):
@@ -2379,7 +2398,11 @@ def cmd_offload(a):
     for s in user_level:
         lines.append('  [[skills.config]]' + NL + '  path = "%s"' % s["path"].replace("\\", "/") + NL + "  enabled = false")
     if a.write and entries:
-        p = merge_skill_overrides(entries)
+        try:
+            p = merge_skill_overrides(entries)
+        except ValueError as ex:
+            print("refused: %s" % ex)
+            return 1
         lines.append("wrote skillOverrides into %s (backup under %s)" % (p, os.path.join(state_dir(), "backups")))
     elif entries:
         lines.append("dry run; pass --write to merge the Claude Code entries (a backup is kept)")
