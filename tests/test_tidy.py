@@ -966,6 +966,13 @@ class TestParkedFind(unittest.TestCase):
         self.assertEqual(tidy.parked_find(idx, "sketch the program")[0][1], "gone")  # no file: its line still counts
         self.assertIn("SKILL.md", tidy.parked_find(idx, "subway")[0][2])  # what is printed stays the short line
 
+    def test_find_tells_c_sharp_from_c_plus_plus(self):
+        idx = os.path.join(tempfile.mkdtemp(), "PARKED.md")
+        with open(idx, "w", encoding="utf-8") as fh:
+            fh.write("- `dotnet`: Events and records in C#. `x`\n- `native`: Templates in C++17 (C++). `x`\n- `disk`: Clean the C: drive, plan C, PR#12. `x`\n")
+        for query, want in (("write a C# class", ["dotnet"]), ("c++", ["native"]), ("F#", [])):
+            self.assertEqual([h[1] for h in tidy.parked_find(idx, query)], want, query)
+
 
 class TestParking(Base):
     def cfg(self, name):
