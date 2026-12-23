@@ -486,23 +486,28 @@ def cmd_results(a):
 
 _JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 _NAME = r"[\w$]+"
-_JS_FN = r"(?:async\s+)?(?:function\b|class\b|(?:<.*>\s*)?\(|%s\s*=>)" % _NAME
+_JS_FN = r"(?:async\s+)?(?:function\b|class\b|(?:<.*>\s*)?\(|<$|%s\s*=>)" % _NAME
 _OUTLINE = {        # what opens an entry at file level (or in a class body), and which entries hold more of them
     "js": (re.compile(r"(?:(?:export|default|declare|abstract|async)\s+)*(?:function\b|(?:class|interface|(?:const\s+)?enum|namespace|module)\s+['\"]?%s"
                       r"|class\s*\{|global\s*\{|type\s+%s(?:.*=|\s*<)|(?:const|let|var)\s+%s\s*(?::.*)?=\s*%s)|export\s+default\s+%s"
                       r"|%s(?:\.%s)+\s*=\s*%s" % (_NAME, _NAME, _NAME, _JS_FN, _JS_FN, _NAME, _NAME, _JS_FN)),
            re.compile(r"(?:(?:public|private|protected|static|override|readonly|abstract|declare|async|get|set|accessor)\s+)*"
-                      r"(?:\*\s*)?(?:#?%s|\[.+?\]|'.+?'|\".+?\")(?:\?|!)?(?:\s*(?:<.*>)?\(|\s*(?::.*)?=\s*%s)" % (_NAME, _JS_FN)),
+                      r"(?:\*\s*)?(?:#?%s|\[.+?\]|'.+?'|\".+?\")(?:\?|!)?(?:\s*(?:<.*>)?\(|<$|\s*(?::.*)?=\s*%s)" % (_NAME, _JS_FN)),
            re.compile(r"(?:.*[\s=(])?class\b|(?:export\s+|declare\s+)*(?:namespace|module|global)\b")),
     "go": (re.compile(r"func\b|type\s+\w+"), None, None),
-    "rs": (re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:(?:default|const|async|unsafe|extern(?:\s+\"[^\"]*\")?)\s+)*"
+    "rs": (re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:(?:default|const|async|unsafe|extern(?:\s+'s')?)\s+)*"
                       r"(?:(?:fn|struct|enum|trait|union|mod|type)\s+\w+|impl\b|macro_rules!)"), None,
            re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:trait|impl|mod)\b")),
 }
-_TEXT = {           # comments and strings: blanked first, because their lines may start further left than the code
-    "go": re.compile(r"//[^\n]*|/\*.*?\*/|`[^`]*`|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])+'", re.S),
-    "rs": re.compile(r"//[^\n]*|/\*.*?\*/|r(#*)\".*?\"\1|\"(?:\\.|[^\"\\])*\"|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\\n])'", re.S),
+_TEXT = {           # comments and strings: cut first, because their lines may start further left than the code
+    "go": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|`[^`]*`|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])+'", re.S),
+    "rs": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|r(#*)\".*?\"\1|\"(?:\\.|[^\"\\])*\"|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\\n])'", re.S),
+    "js": re.compile(r"//[^\n]*|/\*.*?(?:\*/|\Z)[ \t]*|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|[`{}]"
+                     r"|/(?:\\.|\[(?:\\.|[^\]\\\n]){0,500}\]|[^/\\\[\n]){1,1000}/", re.S),
 }
+_TEMPLATE = re.compile(r"\\.|`|\$\{", re.S)
+_BEFORE_REGEX = re.compile(r"(?:[=(,:;!&|?{\[+*%~^-]|=>|\b(?:return|typeof|case|in|of|throw|else|yield|await))\s*\Z")
+_DECORATORS = re.compile(r"(?:@[\w$.]+(?:\((?:[^()]|\([^()]*\))*\))?\s+)+")
 _ANY_DECL = re.compile(r"(?:[a-z]+\s+)*(?:def|class|function|func|fn|fun|interface|type|enum|struct|trait|impl|record|module|namespace)\s+\w")
 
 
@@ -513,20 +518,58 @@ def _indent(line):
 
 def _block_end(lines, i):
     """Last line of the entry that starts at line i, read from the indentation: a deeper line, or a closing bracket at
-    the same depth, still belongs to it. So does a line inside an open template string (an odd number of backquotes)."""
-    base, end, quotes = _indent(lines[i]), i, lines[i].count("`") - lines[i].count("\\`")
+    the same depth, still belongs to it."""
+    base, end = _indent(lines[i]), i
     for j in range(i + 1, len(lines)):
         text = lines[j].strip()
         if not text:
             continue
         near = _indent(lines[j]) - base
-        if quotes % 2 == 0 and (near < 0 or (near == 0 and not re.match(r"[)}\]>|&{]|where\b|\w+:$", text))):
+        if near < 0 or (near == 0 and not re.match(r"[)}\]>|&{]|where\b|\w+:$", text)):
             break
-        quotes += text.count("`") - text.count("\\`")
         end = j
         if near == 0 and text[0] == "}" and text[-1] not in "{(":
             break
     return end
+
+
+def _cut(text):
+    """What stands in for a comment or string: its line breaks. What follows it on its last line keeps the indent of
+    that line after a comment, and counts as deep inside after a string, wherever it starts."""
+    n = text.count("\n")
+    if text[:2] in ("//", "/*"):
+        return "\n" * n + re.match(r"\s*", text[text.rfind("\n") + 1:]).group() if n else ""
+    return "\n" * n + " " * 400 if n else "'s'"
+
+
+def _cut_js(text):
+    """JavaScript without its comments, strings, regexes and template strings; None when the backquotes do not pair."""
+    parts, pos, done, start = [], 0, 0, 0
+    depth = []          # one number per open template string: 0 in its text, else the braces open since its `${`
+    while True:
+        m = (_TEMPLATE if depth and not depth[-1] else _TEXT["js"]).search(text, pos)
+        if not m:
+            return None if depth else "".join(parts) + text[done:]
+        t, pos = m.group(), m.end()
+        if depth and not depth[-1]:
+            if t == "${":
+                depth[-1] = 1
+            elif t == "`":
+                depth.pop()
+                if not depth:
+                    parts += text[done:start], _cut(text[start:pos])
+                    done = pos
+        elif t in "{}":
+            if depth:
+                depth[-1] += 1 if t == "{" else -1
+        elif t == "`":
+            start = start if depth else m.start()
+            depth.append(0)
+        elif t[0] == "/" and t[1] not in "/*" and not _BEFORE_REGEX.search(text[max(0, m.start() - 80):m.start()]):
+            pos = m.start() + 1         # a division, or the end of a JSX tag
+        elif not depth:
+            parts += text[done:m.start()], _cut(t)
+            done = pos
 
 
 def _outline_python(text):
@@ -547,24 +590,15 @@ def _outline_python(text):
 
 def _outline_lines(lines, lang):
     top, member, holds = _OUTLINE[lang]
-    if lang in _TEXT:
-        # what follows a string of several lines on its last line counts as deep inside, wherever it starts
-        lines = _TEXT[lang].sub(lambda m: "\n" * m.group().count("\n") + " " * (400 if "\n" in m.group() else 1),
-                                "\n".join(lines)).split("\n")
     rows, i, inside = [], 0, []      # inside: (last line, indent of its members, depth, their rule) of each open body
     while i < len(lines):
-        text = lines[i].strip()
+        text = _DECORATORS.sub("", lines[i].strip()[:300], 1) if lang == "js" else lines[i].strip()[:300]
         while inside and i > inside[-1][0]:
             inside.pop()
-        if text.startswith("/*"):
-            while "*/" not in lines[i] and i + 1 < len(lines):
-                i += 1
-            i += 1
-            continue
         want = inside[-1][1] if inside else 0
         rule = inside[-1][3] if inside else top
-        if lang == "js" and re.match(r"(?:export\s+)?(?:const|let|var)\s+%s\s*:[^=]*$" % _NAME, text):
-            text = " ".join(x.strip() for x in lines[i:min(_block_end(lines, i) + 1, i + 40)])     # a type over several lines
+        if lang == "js" and re.match(r"(?:export\s+)?(?:const|let|var)\s+%s\s*(?::[^=]*|=)$" % _NAME, text):
+            text = " ".join(x.strip() for x in lines[i:min(_block_end(lines, i) + 1, i + 40)])[:2000]  # a type or a value on the next lines
         if not text or _indent(lines[i]) != want or not rule or not rule.match(text):
             i += 1
             continue
@@ -583,28 +617,33 @@ def _outline_lines(lines, lang):
 
 def outline(text, ext):
     """(rows, exact): rows of (first line, last line, depth) for the declarations of a code file. exact is False when
-    the language has no rule of its own and only lines that open with a keyword such as `class` or `func` are found."""
-    lines = text.split("\n")       # not splitlines(): it also breaks at form feeds, and Read and grep do not
+    the language has no rule of its own, or the file could not be read by it, and only lines that open with a keyword
+    such as `class` or `func` are found."""
     try:
         if ext in (".py", ".pyi"):
             return _outline_python(text), True
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         pass
     lang = "js" if ext in _JS else ext[1:]
     if lang in _OUTLINE:
-        return _outline_lines(lines, lang), True
-    return [(i + 1, _block_end(lines, i) + 1, 0) for i, line in enumerate(lines) if _ANY_DECL.match(line.strip())], False
+        code = _cut_js(text) if lang == "js" else _TEXT[lang].sub(lambda m: _cut(m.group()), text)
+        if code is not None:
+            return _outline_lines(code.split("\n"), lang), True
+    lines = text.split("\n")       # not splitlines(): it also breaks at form feeds, and Read and grep do not
+    return [(i + 1, _block_end(lines, i) + 1, 0) for i, x in enumerate(lines) if _ANY_DECL.match(x.strip()[:300])], False
 
 
 def cmd_outline(a):
     failed = 0
     for p in a.paths:
         try:
-            text = Path(p).read_text(encoding="utf-8-sig", errors="replace")
+            data = Path(p).read_bytes()
         except OSError as e:
             print("outline: %s: %s" % (p, e.strerror or e), file=sys.stderr)
             failed = 1
             continue
+        text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
+        text = text.replace("\r\n", "\n").replace("\r", " ")
         lines = text.split("\n")
         rows, exact = outline(text, Path(p).suffix.lower())
         shown = [r for r in rows if not a.match or a.match.lower() in lines[r[0] - 1].lower()]
@@ -613,7 +652,9 @@ def cmd_outline(a):
             sig = lines[first - 1].strip()
             sig = re.sub(r"\s*[{:]$", "", sig)
             out("%s%d-%d %s" % ("  " * depth, first, last, sig if len(sig) <= 110 else sig[:107] + "..."))
-        if not exact:
+        if text.strip() and not rows:
+            print("outline: %s: nothing found, which does not prove that the file declares nothing" % p, file=sys.stderr)
+        elif not exact:
             print("outline: %s: only lines that start with a keyword (class, func, ...); methods may be missing" % p,
                   file=sys.stderr)
     return failed
