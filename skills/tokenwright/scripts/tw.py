@@ -35,6 +35,7 @@ import sys
 if sys.argv[1:2] == ["hook"] and os.environ.get("TOKENWRIGHT_HOOKS", "").lower() not in ("warn", "block", "1", "on"):
     sys.exit(0)   # off by default: leave before the imports below, so an idle hook costs one bare interpreter start
 import argparse
+import ast
 import hashlib
 import io
 import json
@@ -476,6 +477,133 @@ def cmd_results(a):
     out("kept out: the share of shell text that an inline limit of %d characters would have left in a file "
         "(`bashOutputMaxChars`). An upper bound: a result that the agent opens again comes back" % a.limit)
     return 0
+
+
+# ---------------------------------------------------------------- outline
+# harvestwright: ishandutta2007-code-knowledge-graph https://github.com/ishandutta2007/Code-Knowledge-Graph tier - 2026-12-23
+# (a symbol list with start and end lines in front of a ranged read; written fresh, no index and no parser to install)
+
+_JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+_NAME = r"[\w$]+"
+_JS_FN = r"(?:async\s+)?(?:function\b|class\b|(?:<.*>\s*)?\(|%s\s*=>)" % _NAME
+_OUTLINE = {        # what opens an entry at file level (or in a class body), and which entries hold more of them
+    "js": (re.compile(r"(?:(?:export|default|declare|abstract|async)\s+)*(?:function\b|(?:class|interface|(?:const\s+)?enum|namespace|module)\s+%s"
+                      r"|class\s*\{|type\s+%s.*=|(?:const|let|var)\s+%s\s*(?::.*)?=\s*%s)|export\s+default\s+%s"
+                      r"|%s(?:\.%s)+\s*=\s*%s" % (_NAME, _NAME, _NAME, _JS_FN, _JS_FN, _NAME, _NAME, _JS_FN)),
+           re.compile(r"(?:(?:public|private|protected|static|override|readonly|abstract|declare|async|get|set|accessor)\s+)*"
+                      r"(?:\*\s*)?(?:#?%s|\[.+?\]|'.+?'|\".+?\")(?:\?|!)?(?:\s*(?:<.*>)?\(|\s*(?::.*)?=\s*%s)" % (_NAME, _JS_FN)),
+           re.compile(r"(?:.*[\s=(])?class\b|(?:export\s+|declare\s+)*(?:namespace|module)\b")),
+    "go": (re.compile(r"func\b|type\s+\w+"), None, None),
+    "rs": (re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:(?:default|const|async|unsafe|extern(?:\s+\"[^\"]*\")?)\s+)*"
+                      r"(?:(?:fn|struct|enum|trait|union|mod|type)\s+\w+|impl\b|macro_rules!)"), "same",
+           re.compile(r"(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:trait|impl|mod)\b")),
+}
+_ANY_DECL = re.compile(r"(?:[a-z]+\s+)*(?:def|class|function|func|fn|fun|interface|type|enum|struct|trait|impl|record|module|namespace)\s+\w")
+
+
+def _indent(line):
+    line = line.expandtabs(4)
+    return len(line) - len(line.lstrip())
+
+
+def _block_end(lines, i):
+    """Last line of the entry that starts at line i, read from the indentation: a deeper line, or a closing bracket at
+    the same depth, still belongs to it."""
+    base, end = _indent(lines[i]), i
+    for j in range(i + 1, len(lines)):
+        text = lines[j].strip()
+        if not text:
+            continue
+        if _indent(lines[j]) < base or (_indent(lines[j]) == base and not re.match(r"[)}\]>|&{]|where\b", text)):
+            break
+        end = j
+        if _indent(lines[j]) == base and text[0] == "}" and text[-1] not in "{(":
+            break
+    return end
+
+
+def _outline_python(text):
+    rows = []
+
+    def walk(body, depth):
+        for n in body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                rows.append((n.lineno, n.end_lineno, depth))
+                if isinstance(n, ast.ClassDef):
+                    walk(n.body, depth + 1)
+            else:       # a def inside `if` or `try` at file or class level
+                for part in ("body", "handlers", "orelse", "finalbody"):
+                    walk(getattr(n, part, []), depth)
+    walk(ast.parse(text).body, 0)
+    return rows
+
+
+def _outline_lines(lines, lang):
+    top, member, holds = _OUTLINE[lang]
+    rows, i, inside = [], 0, []      # inside: (last line, indent of its members, depth) of each open class body
+    while i < len(lines):
+        text = lines[i].strip()
+        while inside and i > inside[-1][0]:
+            inside.pop()
+        if text.startswith("/*"):
+            while "*/" not in lines[i] and i + 1 < len(lines):
+                i += 1
+            i += 1
+            continue
+        want = inside[-1][1] if inside else 0
+        rule = (top if member == "same" else member) if inside else top
+        if not text or _indent(lines[i]) != want or not rule or not rule.match(text):
+            i += 1
+            continue
+        end = _block_end(lines, i)
+        rows.append((i + 1, end + 1, len(inside)))
+        if holds and holds.match(text) and end > i:
+            first = next((j for j in range(i + 1, end) if lines[j].strip() and _indent(lines[j]) > want), None)
+            if first is not None:
+                inside.append((end, _indent(lines[first]), len(inside) + 1))
+            i += 1
+        else:
+            i = end + 1
+    return rows
+
+
+def outline(text, ext):
+    """(rows, exact): rows of (first line, last line, depth) for the declarations of a code file. exact is False when
+    the language has no rule of its own and only lines that open with a keyword such as `class` or `func` are found."""
+    lines = text.split("\n")       # not splitlines(): it also breaks at form feeds, and Read and grep do not
+    try:
+        if ext in (".py", ".pyi"):
+            return _outline_python(text), True
+    except (SyntaxError, ValueError):
+        pass
+    lang = "js" if ext in _JS else ext[1:]
+    rows = _outline_lines(lines, lang) if lang in _OUTLINE else []
+    if rows:
+        return rows, True
+    return [(i + 1, _block_end(lines, i) + 1, 0) for i, line in enumerate(lines) if _ANY_DECL.match(line.strip())], False
+
+
+def cmd_outline(a):
+    failed = 0
+    for p in a.paths:
+        try:
+            text = Path(p).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as e:
+            print("outline: %s: %s" % (p, e.strerror or e), file=sys.stderr)
+            failed = 1
+            continue
+        lines = text.split("\n")
+        rows, exact = outline(text, Path(p).suffix.lower())
+        shown = [r for r in rows if not a.match or a.match.lower() in lines[r[0] - 1].lower()]
+        out("%s: %d lines, %d of %d entries" % (p, len(lines) - (lines[-1] == ""), len(shown), len(rows)))
+        for first, last, depth in shown:
+            sig = lines[first - 1].strip()
+            sig = re.sub(r"\s*[{:]$", "", sig)
+            out("%s%d-%d %s" % ("  " * depth, first, last, sig if len(sig) <= 110 else sig[:107] + "..."))
+        if not exact:
+            print("outline: %s: only lines that start with a keyword (class, func, ...); methods may be missing" % p,
+                  file=sys.stderr)
+    return failed
 
 
 # ---------------------------------------------------------------- changed
@@ -1916,6 +2044,10 @@ def main(argv=None):
     s.add_argument("paths", nargs="+")
     s.add_argument("--total-only", action="store_true")
     s.set_defaults(fn=cmd_estimate)
+    s = sub.add_parser("outline", help="a code file's declarations with first and last line, for a ranged Read")
+    s.add_argument("paths", nargs="+")
+    s.add_argument("--match", metavar="TEXT", help="only entries whose first line contains TEXT")
+    s.set_defaults(fn=cmd_outline)
     s = sub.add_parser("startdocs", help="size the docs every session loads whole; flag ones near the Read spill limit")
     s.add_argument("paths", nargs="*")
     s.add_argument("--root", default=".")
