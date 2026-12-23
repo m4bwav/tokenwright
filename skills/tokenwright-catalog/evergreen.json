@@ -121,6 +121,5 @@
     "last_failure": null,
     "research_after_days": null,
     "blocked": []
-  },
-  "version": "0.2.6"
+  }
 }

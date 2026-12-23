@@ -59,3 +59,12 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: a table in a script is not a sentence in a page, so a refresh that re-reads the pages passes it by, and an unknown model quietly gets its neighbour's price.
 - Rule: key a price table by the exact model, date it, leave an unknown model without a price and say how many calls that was. On every refresh compare each number in tw.py with its page.
 - Evidence: C-20261222-2; before and after compared on the same transcripts.
+
+### L-010 · 2026-12-23 · A pointer is not read: the core of the frequent path stays in SKILL.md
+- Trigger: a 28 KB SKILL.md was cut to 12.7 KB. The first short version only pointed to the page for its most frequent task. Haiku 4.5 named that page in its plan, did not open it, and left out the one command the task needs.
+- Hypothesis: a small model takes the name of a page for its content when it only has to plan, and nothing tells it what it is missing.
+- Rule: when you split a body, move the detail but leave the steps and commands of the most frequent path in SKILL.md. Prove the move with a script (every old line in exactly one place) and one run of the frequent task on a small model.
+- Evidence: one planning prompt, 2 runs with the old body (command named in both), 1 with the pointer only (missing), 2 with the core back in the body (named in both).
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
