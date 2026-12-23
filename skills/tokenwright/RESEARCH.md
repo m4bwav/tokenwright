@@ -13,11 +13,19 @@ Topic: ways an AI agent spends fewer tokens on the same result: Claude Code and 
 - Tools that compress output save far less than they claim: 8.5% against 65% for a terse output style, nothing for a command filter that claims 60 to 90% (R-20261222-5).
 - What enters the context decides the cost. A plain cap on each tool output cut 14 and 26% in Codex; taking old output out again raised the cost at cache prices (R-20261222-3, R-20261222-4).
 - How much tool text a request takes in depends on the model and the effort level, so compare sessions only at the same effort (R-20261222-1).
-- No published before-and-after numbers exist for search-then-range reads or compaction; this plugin's evals measure them (R-20261030-5).
+- No published before-and-after numbers exist for search-then-range reads or compaction; this plugin's evals measure them (R-20261030-5). For a long input pasted against saved as a file there are: under half the cost, no fewer right answers (R-20261223-1).
 
 ## Findings
 
 Newest first.
+
+### R-20261223-1 · 2026-12-23 · Recursive Language Models: the file saves most, calling a model from code pays only when every line needs a judgement
+- Summary: a model that keeps a long input in a variable, searches it with code and calls a model on the pieces, compared with agents and compaction on four long-input tasks. Claude Code (2.0.0, Opus 4.1) with the input as a file instead of pasted: on the two tasks that fit its window $0.98 against $3.43 and $2.99 against $6.75 per question, score 48 against 40.2 and 6.5 against 0.1 (percent right; F1 on the pairs task). On the two that did not always fit, 62 against 12 and 84 against 0. Calling a model from code (GPT-5, one level against none): 56 against 36 and 58 against 43.9 where nearly every line has to be judged, 62 against 58 and 91.3 against 88 for questions about code and documents. A second and third level changed little for GPT-5 except in listing all pairs (58, 65.5, 76). With a weaker main model (Qwen3-Coder) each level lowered the score on code questions (66, 56, 54, 44) while two or three raised it on document search (46, 44.7, 68, 68.7).
+- Limits: 20 to 150 questions per task, one run each, no intervals; 56 against 36% is p = 0.07 if the runs are taken as independent. The abstract's 13% over Claude Code sets GPT-5 against Opus 4.1. Against OpenCode, with the input in a file and also on GPT-5, the same median is 2%, and only the pairs task is far apart. Models of 2025. Not reproduced here.
+- Track: practice
+- Sources: https://arxiv.org/abs/2512.24601 (v3, 2026-05-11)
+- Magnitude: minor
+- Applied: C-20261223-1 (subagents.md, habits.md)
 
 ### R-20261222-1 · 2026-12-22 · Opus 5.6 asks for more tool text per request than Opus 5.5
 - Summary: `tw.py results` over 30 days of one maintainer's transcripts (3,730 files). At medium effort in main sessions Opus 5.6 took in 4,898 characters of tool text per request (1,903 requests) and Opus 5.5 1,827 (826 requests): 2.7 times as much. Opus 5.5 at low effort: 1,589. Shell results of a `head`, `tail` or `sed -n` range held 1.00 of the lines asked for (227 lone calls), so the harness returns what was asked and the agent asks for more. A limit of 10,000 characters would have kept out 46% of the shell text on Opus 5.6 at medium effort and 30% on Opus 5.5 at low effort (an upper bound: nothing counts the re-reads it would cause).
