@@ -6,6 +6,11 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261223-1 · 2026-12-23 · `parked find` knows C#, F# and C++ by name (0.4.45)
+- because: only letters and digits were read, and a lone letter is dropped as noise, so the language in "review my C++ code" had no effect. github.com/sickn33/agentic-awesome-skills repaired the same fault in its own search. On its 3,913 skill descriptions, 9 name C# and 9 name C++: 0 of 18 found before, 18 of 18 after, nothing else returned.
+- files: scripts/tidy.py (`_find_tokens`), ../../tests/test_tidy.py
+- A letter followed by # or ++ is now a word of its own, also in C++17 and C#/C++. PR#12 and a drive letter are read as before.
+
 ### C-20261222-3 · 2026-12-22 · `park` and `unpark` refuse a damaged settings.json or parked.json (0.4.42)
 - because: with a stray comma in `settings.json`, `unpark` wrote `{}` over it, without a backup and with exit 0. A damaged `parked.json` lost every earlier entry on the next `park`. Idea from https://github.com/MiniMax-AI/Mini-Agent.
 - files: scripts/tidy.py (read_json_to_edit, load_manifest, park_plugin, unpark, merge_skill_overrides, cmd_parked, cmd_offload), references/parking.md (Where things live), ../../tests/test_tidy.py, version fields
