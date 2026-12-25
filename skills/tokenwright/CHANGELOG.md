@@ -2,6 +2,12 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261225-1 · 2026-12-25 · `usage --startup` and an agent that starts small (0.4.46)
+- because: R-20261225-1. In FreeHand's ablation the harness prompt and tools were the largest cost (1.52 and 1.67 times), and nothing here said what the startup context costs.
+- files: scripts/tw.py (usage_calls, startup_rollup, print_startup), agents/lean-worker.md (new, repo root), references/subagents.md, references/tw-commands.md, RESEARCH.md, tests, version fields
+- `tw.py usage --startup` prices the first request's tokens over all calls of a session: per project, model, day or session, subagents apart. A resumed file counts with the size of its true first request.
+- `lean-worker`: an agent definition without skills and MCP tools. Measured with one prompt: 53,186 tokens at the start for general-purpose, 20,340 for this one.
+
 ### C-20261223-3 · 2026-12-23 · `tw.py outline`: a code file's shape with line ranges (0.4.44)
 - because: T-20261223-1. The recommended `def|class|function|func` grep found 6 to 10% of the declarations in JavaScript and TypeScript of unseen projects, none in Rust and no `async def`. The idea of a symbol list with start and end lines is from Ishan Dutta's Code-Knowledge-Graph (https://github.com/ishandutta2007/Code-Knowledge-Graph).
 - files: scripts/tw.py, tests, SKILL.md, references/tw-commands.md, references/habits.md, README, TESTS.md
