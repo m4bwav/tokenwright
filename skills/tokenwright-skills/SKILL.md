@@ -3,7 +3,7 @@ name: tokenwright-skills
 description: "Review one skill or plugin for token cost and rank the savings: description length, always-loaded text, references to load on demand, steps that should be scripts or subagents. Runs tw.py skill. Use on 'is this skill too big', 'make this skill cheaper', 'token cost of my plugin', 'review this SKILL.md for tokens', and from evergreen-new and evergreen-tune."
 license: MIT
 metadata:
-  version: 0.4.45
+  version: 0.4.46
 ---
 
 <!-- harvestwright: 2611.19823 https://arxiv.org/abs/2611.19823 tier - 2026-12-21 (step 5) -->

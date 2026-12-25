@@ -28,6 +28,7 @@ Token counts are estimates (about 4 characters per token for English and code). 
 # harvestwright: kitaekatt-cache-report https://github.com/kitaekatt/plugins-kit/tree/main/plugins/cache-kit tier - 2026-11-28
 # harvestwright: alla-headroom https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/headroom_context_optimization adopt-partly - 2026-12-03
 # harvestwright: paper 2612.02442 https://arxiv.org/abs/2612.02442 tier - 2026-12-16 (quiet read nudge)
+# harvestwright: freehand-startup-share https://github.com/microsoft/FreeHand/blob/main/docs/benchmarks.md tier - 2026-12-25
 # harvestwright: alla-toon https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/advanced_llm_apps/llm_optimization_tools/toonify_token_optimization adopt-partly - 2026-12-03
 
 import os
@@ -48,7 +49,7 @@ from pathlib import Path
 # harvestwright: ac-chronicle-stats https://github.com/github/awesome-copilot/tree/main/extensions/chronicle-stats tier A 2026-12-03
 
 
-VERSION = "0.4.45"
+VERSION = "0.4.46"
 CHARS_PER_TOKEN = 2.3        # measured 2026-11-16 on Opus 5.5, Fable 5.2, Sonnet 5 tool output (T-20261116-10)
 BIG_FILE_LINES = 400        # a whole read of a file this long, used for a few lines, is a sink
 BIG_OUTPUT_CHARS = 20000    # a tool result this long is a sink unless it was the point
@@ -1842,6 +1843,7 @@ def usage_calls(root, since=None, project=None):
             fh = open(f, encoding="utf-8", errors="replace")
         except OSError:
             continue
+        first = None
         with fh:
             for line in fh:
                 if '"usage"' not in line:
@@ -1851,12 +1853,15 @@ def usage_calls(root, since=None, project=None):
                 except ValueError:
                     continue
                 msg = rec.get("message") if isinstance(rec, dict) else None
-                if rec.get("type") != "assistant" or not isinstance(msg, dict) \
+                if not isinstance(rec, dict) or rec.get("type") != "assistant" or not isinstance(msg, dict) \
                         or not isinstance(msg.get("usage"), dict):
                     continue
                 model = msg.get("model") or "?"
                 if model == "<synthetic>":
                     continue
+                if first is None:   # before the filters below: a resumed file opens with calls counted elsewhere
+                    first = sum(int(msg["usage"].get(k) or 0) for k in
+                                ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
                 req = rec.get("requestId") or msg.get("id")
                 if req:
                     if req in seen:     # one response spans several lines that repeat its usage
@@ -1872,7 +1877,8 @@ def usage_calls(root, since=None, project=None):
                 yield {"day": day, "model": model, "project": proj, "session": session,
                        "fresh": int(u.get("input_tokens") or 0), "out": int(u.get("output_tokens") or 0),
                        "read": int(u.get("cache_read_input_tokens") or 0), "w5m": w - w1h, "w1h": w1h,
-                       "fast": u.get("speed") == "fast"}
+                       "fast": u.get("speed") == "fast", "first": first, "thread": str(f),
+                       "subagent": f.parent.name == "subagents"}
 
 
 def call_cost(c):
@@ -1911,6 +1917,75 @@ def usage_rollup(calls, by):
     return rows
 
 
+def startup_part(c, tokens=None):
+    """The call's share of the first request's tokens (or of `tokens` of them), as a call of its own. They stand at the
+    front of every request, so they are read from the cache first, then written, then sent fresh; no output is theirs."""
+    left = c["first"] if tokens is None else min(tokens, c["first"])
+    part = dict(c, out=0)
+    for k in ("read", "w1h", "w5m", "fresh"):
+        part[k] = min(left, c[k])
+        left -= part[k]
+    return part
+
+
+def startup_rollup(calls, by, step=10000):
+    """Per row: what the first request of each session (system prompt, tools, skill list, instruction files, first message)
+    costs over all of its calls, and what `step` tokens of it cost."""
+    rows = {}
+    for c in calls:
+        cost = call_cost(c)
+        r = rows.setdefault("subagents" if c["subagent"] else c[by], {"calls": 0, "unpriced": 0, "usd": 0.0, "startup_usd": 0.0,
+                                                                      "step_usd": 0.0, "firsts": {}})
+        r["calls"] += 1
+        r["firsts"][c["thread"]] = c["first"]
+        if cost is None:
+            r["unpriced"] += 1
+            continue
+        # LONG_PROMPT prices depend on the whole prompt, so the part is priced as a share of the call at its own rate.
+        whole = call_cost(dict(c, out=0))
+        unit = call_units(c)
+        r["usd"] += cost
+        r["startup_usd"] += whole * call_units(startup_part(c)) / unit if unit else 0
+        r["step_usd"] += whole * call_units(startup_part(c, step)) / unit if unit else 0
+    return rows
+
+
+def call_units(c):
+    """Input of a call in fresh-token units: a cache read counts its price share, a cache write its surcharge."""
+    key = model_key(c["model"])
+    read_x = PRICES[key][2] if key in PRICES else 0.1
+    return c["fresh"] + c["read"] * read_x + c["w5m"] * CACHE_5M_X + c["w1h"] * CACHE_1H_X
+
+
+def print_startup(rows, by, top, as_json, since, step=10000):
+    import statistics
+    out = {}
+    for k, r in rows.items():
+        firsts = sorted(r.pop("firsts").values())
+        out[k] = dict(r, sessions=len(firsts), startup_tokens=int(statistics.median(firsts)),
+                      startup_share=round(r["startup_usd"] / r["usd"], 4) if r["usd"] else None)
+    order = sorted(out.items(), key=lambda kv: -kv[1]["startup_usd"])
+    usd, start, less = (sum(r[k] for r in out.values()) for k in ("usd", "startup_usd", "step_usd"))
+    unpriced = sum(r["unpriced"] for r in out.values())
+    if as_json:
+        print(json.dumps({"since": since, "by": by, "usd": usd, "startup_usd": start, "step_tokens": step, "step_usd": less,
+                          "unpriced": unpriced, "rows": dict(order[:top] if top else order)}, indent=1))
+        return 0
+    print("%-40s %8s %7s %9s %9s %11s %6s" % (by, "sessions", "calls", "startup", "est_usd", "startup_usd", "share"))
+    for k, r in order[:top] if top else order:
+        print("%-40s %8d %7d %9d %9.2f %11.2f %5s%%" % (str(k)[-40:], r["sessions"], r["calls"], r["startup_tokens"], r["usd"],
+              r["startup_usd"], "-" if r["startup_share"] is None else round(100 * r["startup_share"])))
+    if usd:
+        print("Startup is %.1f%% of $%.2f (estimate at list prices). %d tokens less at the start of every session: $%.2f less (%.1f%%)."
+              % (100 * start / usd, usd, step, less, 100 * less / usd))
+    else:
+        print("no priced calls found")
+    if unpriced:
+        print("(%d calls on models without a list price are left out of the dollar columns)" % unpriced)
+    print("startup = median size of a session's first request, first message included. What is in it: `tw.py catalog startup` and `catalog budget`.")
+    return 0
+
+
 def usage_tips(total, by_model):
     tips = []
     calls = total["calls"] or 1
@@ -1940,6 +2015,8 @@ def cmd_usage(a):
         import datetime
         since = (datetime.date.today() - datetime.timedelta(days=a.days - 1)).isoformat()
     calls = list(usage_calls(root, since, a.project))
+    if a.startup:
+        return print_startup(startup_rollup(calls, a.by), a.by, a.top, a.json, since)
     rows = usage_rollup(calls, a.by)
     total = Counter()
     for r in rows.values():
@@ -2169,6 +2246,7 @@ def main(argv=None):
     s.add_argument("--since", help="only calls on or after YYYY-MM-DD")
     s.add_argument("--project", help="only project folders whose name contains this")
     s.add_argument("--top", type=int, default=0, help="print at most N rows")
+    s.add_argument("--startup", action="store_true", help="what the startup context costs over all calls, and what 10,000 tokens less would save")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_usage)
     s = sub.add_parser("audit", help="did tokenwright pay across the last N sessions: cost, use, missed chances")

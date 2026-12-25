@@ -39,6 +39,8 @@ python tw.py catalog conflicts                 # skills that compete for the sam
 python tw.py catalog conflicts --together      # skills of different plugins that were loaded into one session
 ```
 
+`tw.py usage --startup` prices the startup context over all calls. In Claude Code the plugin also brings an agent, `tokenwright:lean-worker`, that starts without skills and MCP tools, for tasks with a complete brief.
+
 `tw.py catalog` forwards to `skills/tokenwright-catalog/scripts/tidy.py`, a second standard-library file: `lint`, `conflicts`, `triggers`, `check`, `apply`, `sections`, `split`, `budget`, `usage`, `offload`, `park`, `unpark`, `parked`, `startup`, `harvest`.
 
 Example `score` output on a real 187-turn session: about 28,000 avoidable tokens (files read twice), carried as about 3.3 million cache-read tokens because they entered early.

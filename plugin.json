@@ -1,6 +1,6 @@
 {
   "name": "tokenwright",
-  "version": "0.4.45",
+  "version": "0.4.46",
   "description": "Spend fewer tokens on the same result in any AI agent work: a habits catalogue with measured savings, a skill-cost review, a catalog tool that lints and de-conflicts skill descriptions and parks rarely used skills, and a standard-library CLI that diffs unchanged re-reads, ranks a transcript's token sinks and finds repeated runs. Optional hooks, off by default. Evergreen.",
   "author": { "name": "Mark Rogers" },
   "license": "MIT",

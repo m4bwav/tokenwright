@@ -898,6 +898,29 @@ class Usage(unittest.TestCase):
             self.assertIn("2026-12-02", out)
             self.assertIn("TOTAL", out)
             self.assertIn("left out of est_usd", out)
+
+    def test_startup_share(self):
+        with tempfile.TemporaryDirectory() as d:
+            proj = Path(d) / "proj-a"
+            (proj / "s1" / "subagents").mkdir(parents=True)
+            day, opus = "2026-12-01", "claude-opus-5-5"          # 4 in, 20 out, cache read x0.05, 1h write x2
+            first = self.rec("q1", day, opus, 0, 0, 40000, w1h=60000)
+            (proj / "s1.jsonl").write_text(first + self.rec("q2", day, opus, 0, 10000, 100000, w1h=100000), encoding="utf-8")
+            # a resumed copy opens with a call that is already counted: its start is still 100,000, not 300,000
+            (proj / "s2.jsonl").write_text(first + self.rec("q3", day, opus, 0, 0, 300000), encoding="utf-8")
+            (proj / "s1" / "subagents" / "a.jsonl").write_text(self.rec("q4", day, "claude-sonnet-5", 50000, 0, 0), encoding="utf-8")
+            got = json.loads(run("usage", "--startup", "--by", "project", "--root", d, "--json"))
+            row = got["rows"]["proj-a"]
+            # q1 is all start: 40k reads 0.008 + 60k writes 0.48. q2: 100k reads 0.02 of 0.02 + 0.8 + 0.2. q3: 0.02 of 0.06
+            self.assertAlmostEqual(row["startup_usd"], 0.488 + 0.02 + 0.02, 6)
+            self.assertAlmostEqual(row["usd"], 0.488 + 1.02 + 0.06, 6)
+            self.assertEqual((row["sessions"], row["startup_tokens"]), (2, 100000))
+            # 10,000 tokens less: read from the cache in every one of the three calls
+            self.assertAlmostEqual(row["step_usd"], 3 * 10000 * 4 * 0.05 / 1e6, 6)
+            self.assertEqual(got["rows"]["subagents"]["startup_share"], 1.0)
+            text = run("usage", "--startup", "--root", d)
+            self.assertIn("Startup is", text)
+            self.assertIn("no priced calls", run("usage", "--startup", "--root", d, "--project", "nope"))
             data = json.loads(run("usage", "--root", d, "--by", "project", "--json"))
             self.assertEqual(data["total"]["calls"], 4)
             self.assertTrue(data["tips"])
