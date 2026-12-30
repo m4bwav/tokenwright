@@ -10,6 +10,11 @@ Back to [levers.md](levers.md). For an agent that must find things in code or do
 - Before paying for a summary of long text, try selecting: keep the sentences most relevant to the question and least like those already kept (MMR), and stop at a word budget. No model call, original wording (Zhai and Massung, Text Data Management and Analysis, sec. 16.2). Unmeasured here.
 - Before retrieved text enters the context, drop copies and off-topic passages, and reuse what an earlier turn returned instead of searching again. For a whole-corpus question, answer from a summary or graph index (a CODEMAP) and drill down only where it points (Wei and Wu, Advanced Retrieval-Augmented Generation, sec. 3.3, 4.4, 7.2).
 
+## One fact from a documentation page
+
+- Fetch the page's markdown and grep it: `curl -s https://code.claude.com/docs/en/headless.md | grep -n -i -C2 'background'`. The whole page is about 11,000 tokens, and every later call pays for it again from the cache. In two weeks of one user's sessions 59 of 893 web answers were over 20,000 characters and held 62% of all fetched text.
+- `.md` behind the address works on code.claude.com, platform.claude.com, docs.github.com and vite.dev (2026-12-29); .NET pages of Microsoft Learn are in `raw.githubusercontent.com/dotnet/docs/main/docs/`. No hit can mean that the page uses another word: grep its headings (`'^#'`) before you conclude that it says nothing.
+
 ## Result caching
 
 - Cache expensive tool results (web fetches, searches, slow commands) by an exact hash of the input, with an expiry; a repeat costs nothing.

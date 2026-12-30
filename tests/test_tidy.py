@@ -136,6 +136,110 @@ def installed(home, plugin, *skills, version="1.0", enabled=True):
     return os.path.join(root, "skills")
 
 
+def with_hooks(home, plugin, hooks, manifest=None):
+    """An installed plugin with one skill and these hooks: {event: [(matcher, command)]}, or text for a damaged file."""
+    root = os.path.dirname(installed(home, plugin, plugin + "-skill"))
+    if hooks is not None:
+        doc = hooks if isinstance(hooks, str) else json.dumps({"hooks": {ev: [{"matcher": mt, "hooks": [{"type": "command", "command": c}]} for mt, c in l]
+                                                                        for ev, l in hooks.items()}})
+        write(os.path.join(root, "hooks", "hooks.json"), doc)
+    if manifest is not None:
+        write(os.path.join(root, ".claude-plugin", "plugin.json"), json.dumps(manifest))
+    return root
+
+
+GUARD = 'py -3 "${CLAUDE_PLUGIN_ROOT}/hooks/guards.py" '
+
+
+class ParkedHooksTest(Base):
+    """Parking a plugin switches off more than its skills (2026-12-23: a payment guard and a kill guard went off unnoticed)."""
+
+    def settings(self):
+        return tidy.read_json(os.path.join(self.home, ".claude", "settings.json"), {})
+
+    def keep(self, event, command, matcher="Bash"):
+        cur = self.settings()
+        cur.setdefault("hooks", {}).setdefault(event, []).append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
+        write(os.path.join(self.home, ".claude", "settings.json"), json.dumps(cur))
+
+    def doctor(self):
+        rc, text = run("parked", "doctor", "--project", self.proj)
+        self.assertEqual(rc, 0)
+        return text
+
+    def test_park_names_everything_that_stops_and_waits_for_yes(self):
+        root = with_hooks(self.home, "quirk", {"PreToolUse": [("Bash", GUARD + "kill")], "Stop": [("", "echo done")]})
+        write(os.path.join(root, ".mcp.json"), json.dumps({"mcpServers": {"weather": {"command": "x"}}}))
+        write(os.path.join(root, "agents", "helper.md"), "x")
+        write(os.path.join(root, "commands", "go.md"), "x")
+        before = self.settings()
+        rc, text = run("park", "--plugin", "quirk", "--project", self.proj)
+        self.assertEqual(rc, 1)
+        everything = "hook PreToolUse (Bash), hook Stop, MCP server weather, agent helper, command /go"
+        self.assertIn(everything + ". Tell the user", text)
+        self.assertEqual(self.settings(), before)
+        self.assertEqual(tidy.load_manifest("user", self.proj), {})
+        rc, text = run("park", "--plugin", "quirk", "--yes", "--project", self.proj)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("also off now: " + everything, text)
+        self.assertIs(self.settings()["enabledPlugins"]["quirk@mk"], False)
+
+    def test_a_plugin_with_skills_only_parks_without_a_question(self):
+        with_hooks(self.home, "plain", {})
+        rc, text = run("park", "--plugin", "plain", "--project", self.proj)
+        self.assertEqual(rc, 0, text)
+        self.assertNotIn("also off", text)
+        self.assertNotIn("hooks", self.doctor())
+
+    def test_hooks_declared_in_the_manifest_and_damaged_files_count(self):
+        inline = {"SessionStart": [{"hooks": [{"type": "command", "command": "echo hi"}]}]}
+        for manifest, hooks, want in (({"hooks": inline}, None, "hook SessionStart"),
+                                      ({"hooks": "./hooks/hooks.json"}, {"Stop": [("", "echo x")]}, ": hook Stop. Tell"),
+                                      ({"hooks": ["./hooks/hooks.json", {"hooks": inline}]}, {"Stop": [("", "echo x")]}, "hook Stop, hook SessionStart"),
+                                      ({"mcpServers": {"here": {}}}, None, "MCP server here"),
+                                      (None, "{not json", "hooks in hooks/hooks.json (cannot be read)"),
+                                      ([1], '{"hooks": {"Stop": 3, "PreToolUse": [4, {"hooks": [5]}], "PostToolUse": [{"hooks": [{"command": "c"}]}]}}', ": hook PostToolUse. Tell")):
+            with_hooks(self.home, "odd", hooks, manifest)
+            rc, text = run("park", "--plugin", "odd", "--project", self.proj)
+            self.assertEqual(rc, 1, text)
+            self.assertIn(want, text)
+            shutil.rmtree(os.path.join(self.home, ".claude", "plugins"))
+
+    def test_doctor_lists_the_hooks_that_nothing_runs(self):
+        with_hooks(self.home, "quirk", {"PreToolUse": [("Bash", GUARD + "kill")], "PostToolUse": [("Write", GUARD + "check")], "Stop": [("", "echo done")]})
+        self.assertNotIn("hooks", self.doctor())
+        run("park", "--plugin", "quirk", "--yes", "--project", self.proj)
+        self.assertIn("quirk: parked, so its hooks do not run: PreToolUse (Bash), PostToolUse (Write), Stop; `unpark`", self.doctor())
+        clone = os.path.join(self.tmp, "my clones", "Quirk")
+        self.keep("PreToolUse", 'c:/windows/py.exe -3 "%s/hooks/guards.py" kill' % clone)
+        self.assertIn("quirk: settings.json runs its hooks from a file that is gone: PreToolUse (Bash)", self.doctor())
+        write(os.path.join(clone, "hooks", "guards.py"), "x")
+        self.assertIn("do not run: PostToolUse (Write), Stop;", self.doctor())
+        self.assertNotIn("is gone", self.doctor())
+        self.keep("PostToolUse", 'py "%s/hooks/guards.py" kill' % clone)      # the wrong mode of the same script
+        self.keep("PostToolUse", 'py "%s/other/hooks/guards.py" check' % self.tmp)      # somebody else's guards.py
+        self.assertIn("do not run: PostToolUse (Write), Stop;", self.doctor())
+        self.keep("PostToolUse", 'py "%s\\hooks\\guards.py" check 2>/dev/null' % clone.replace("/", "\\"))
+        self.keep("Stop", "echo done")
+        self.assertNotIn("quirk:", self.doctor().replace("quirk:quirk", ""))
+
+    def test_a_kept_hook_may_use_home_and_no_quotes(self):
+        hook = ("Stop", "", {"command": "sh $CLAUDE_PLUGIN_ROOT/hooks/g.sh"})
+        write(os.path.join(self.home, "quirk", "hooks", "g.sh"), "x")
+        with mock.patch.dict(os.environ, {"HOME": self.home, "USERPROFILE": self.home}):
+            for command, want in (("sh ~/quirk/hooks/g.sh", "yes"), ('sh "$HOME/quirk/hooks/g.sh"', "yes"), ("sh ${HOME}/quirk/hooks/g.sh", "yes"),
+                                  ("sh ~/quirk/v2/hooks/g.sh", "gone"), ("sh $CLONES/quirk/hooks/g.sh", "yes"), ("sh ~/quirk/hooks/g.sh --dry", ""), ("", "")):
+                self.assertEqual(tidy.hook_kept("quirk", hook, [("Stop", "", {"command": command})]), want, command)
+
+    def test_a_plugin_that_was_switched_on_again_has_no_note(self):
+        with_hooks(self.home, "quirk", {"Stop": [("", "echo done")]})
+        run("park", "--plugin", "quirk", "--yes", "--project", self.proj)
+        cur = self.settings()
+        cur["enabledPlugins"]["quirk@mk"] = True
+        write(os.path.join(self.home, ".claude", "settings.json"), json.dumps(cur))
+        self.assertNotIn("hooks", self.doctor())
+
+
 class TestSynced(Base):
     """Skills and plugins synced from a claude.ai account are listed to the model too, so they cost and clash like the rest."""
 

@@ -16,9 +16,11 @@ Rarely used skills leave every folder a host scans, so their descriptions cost n
 | move | moves the real folder into the lot | moves it back |
 | link | removes only the symlink or junction; the target (often a repo) is untouched and indexed in place | recreates the link (a junction on Windows) |
 | soft (`--soft`) | Claude Code only: `skillOverrides` "off"; the folder stays | removes the override |
-| plugin (`--plugin NAME`) | sets `enabledPlugins` false (backup kept) and indexes the plugin's skills at their cache path | re-enables the plugin |
+| plugin (`--plugin NAME`) | sets `enabledPlugins` false (backup kept) and indexes the plugin's skills at their cache path; its hooks, MCP servers, agents and commands stop too, so `park` names them and wants `--yes` | re-enables the plugin |
 
 Aliases: other hosts often reach the same folder through their own link (a junction `~/.agents/skills/<name>` pointing at `~/.claude/skills/<name>`, used by Codex). In move and link mode `park` finds every link in any known skill root (all hosts, user and project) that resolves to the skill's folder (or the link's target), records it in the entry as `aliases`, and removes it, never its target, so nothing is left dangling. `unpark` recreates each alias as a link to the restored folder. For a skill parked before aliases were recorded, whose links were removed by hand, record them with `parked alias NAME PATH` so `unpark` brings them back. `parked doctor` also reports any link in a skill root that points at a missing folder or into the lot.
+
+A parked plugin's guard no longer guards. To keep one, copy its entry from the plugin's `hooks/hooks.json` into `~/.claude/settings.json` (the user decides) and write a path that an update does not move, such as a clone of the plugin; `parked doctor` lists the hooks of parked plugins that nothing runs.
 
 Plugin skills are never moved or edited: the cache is overwritten on update and its path changes with the version. `parked doctor` reports paths that moved. Skills synced from a claude.ai account cannot be parked either; `parked doctor` names a parked skill whose synced copy is still listed, and the setting that turns it off.
 

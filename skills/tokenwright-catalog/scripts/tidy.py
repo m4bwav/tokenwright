@@ -43,7 +43,7 @@ import sys
 import tempfile
 import time
 
-VERSION = "0.4.46"  # tokenwright release, bumped with tw.py
+VERSION = "0.4.47"  # tokenwright release, bumped with tw.py
 HERE = os.path.dirname(os.path.abspath(__file__))
 NL = chr(10)
 AGENTS = ["claude", "codex", "copilot", "cursor", "all"]
@@ -262,6 +262,11 @@ def claude_plugin_roots(project=None, include_disabled=False):
                 continue
             out.append((key.split("@")[0], os.path.join(e["installPath"], "skills", "*", "SKILL.md")))
     return out
+
+
+def plugin_root(skills_glob):
+    """The plugin's own folder, from a glob of claude_plugin_roots."""
+    return os.path.dirname(os.path.dirname(os.path.dirname(skills_glob)))
 
 
 def synced_roots(project=None):
@@ -1042,12 +1047,106 @@ def park(name, scope="user", project=None, group=None, line=None, soft=False, sk
     return entry
 
 
-def park_plugin(plugin, scope="user", project=None, group=None):
-    """Disable a Claude Code plugin in the user settings (with a backup) and index its skills by their
-    current install path; `parked doctor` re-resolves the path when the plugin updates."""
+def _hook_entries(doc):
+    """[(event, matcher, handler)] of a `hooks` object; anything of another shape is skipped."""
+    found = []
+    for event, groups in (doc if isinstance(doc, dict) else {}).items():
+        for g in groups if isinstance(groups, list) else []:
+            handlers = g.get("hooks") if isinstance(g, dict) else None
+            for h in handlers if isinstance(handlers, list) else []:
+                if isinstance(h, dict):
+                    found.append((event, str(g.get("matcher") or ""), h))
+    return found
+
+
+def _plugin_docs(root, field, default):
+    """What a plugin declares under a manifest field (`hooks`, `mcpServers`): its default file and the manifest's own
+    entry, which is a path, a list of paths, or the object itself. Returns ([object], [file that cannot be read])."""
+    manifest = read_json(os.path.join(root, ".claude-plugin", "plugin.json"), {})
+    own = manifest.get(field) if isinstance(manifest, dict) else None
+    docs, bad, seen = [], [], set()
+    for x in [default] + (own if isinstance(own, list) else [own]):
+        if isinstance(x, dict):
+            docs.append(x)
+        elif isinstance(x, str):
+            p = os.path.join(root, x)
+            if os.path.isfile(p) and _norm_dir(p) not in seen:
+                seen.add(_norm_dir(p))
+                d = read_json(p)
+                docs.append(d) if isinstance(d, dict) else bad.append(x)
+    return [d[field] if isinstance(d.get(field), dict) else d for d in docs], bad
+
+
+def plugin_hooks(root):
+    """([(event, matcher, handler)], [hook file that cannot be read]) of an installed plugin."""
+    docs, bad = _plugin_docs(root, "hooks", "hooks/hooks.json")
+    found = []
+    for d in docs:
+        found += [h for h in _hook_entries(d) if h not in found]
+    return found, bad
+
+
+def hook_label(event, matcher, handler):
+    return event + (" (%s)" % matcher if matcher else "")
+
+
+def plugin_extras(root):
+    """What else stops when a plugin is switched off: the index brings back its skills only."""
+    hooks, bad = plugin_hooks(root)
+    found = ["hook " + x for x in dict.fromkeys(hook_label(*h) for h in hooks)] + ["hooks in %s (cannot be read)" % b for b in bad]
+    docs, bad = _plugin_docs(root, "mcpServers", ".mcp.json")
+    found += ["MCP server " + n for n in dict.fromkeys(n for d in docs for n in d)] + ["MCP servers in %s (cannot be read)" % b for b in bad]
+    for folder, what in (("agents", "agent "), ("commands", "command /")):
+        found += [what + os.path.splitext(os.path.basename(f))[0] for f in sorted(glob.glob(os.path.join(root, folder, "*.md")))]
+    return found
+
+
+PLUGIN_ROOT_RE = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/([^\"'\s]+)[\"']?([^|&;<>\"']*)")
+
+
+def hook_kept(plugin, hook, own):
+    """How the user's own settings run a plugin's hook: "" not at all, "gone" when the file they name is missing, "yes".
+    Same event, same script inside a folder named after the plugin, same words after it (a guard script often has modes)."""
+    event, _, h = hook
+    cmd = str(h.get("command") or "").replace("\\", "/")
+    m = PLUGIN_ROOT_RE.search(cmd)
+    state = ""
+    for ev, _, o in own:
+        have = str(o.get("command") or "").replace("\\", "/")
+        if ev != event or not have:
+            continue
+        if not m:
+            if have == cmd:
+                return "yes"
+            continue
+        i = have.find("/" + m.group(1))
+        if i < 0:
+            continue
+        rest = re.split(r"[|&;<>]", have[i + 1 + len(m.group(1)):])[0].strip("\"' ")
+        words = [w for w in m.group(2).split() if not w.isdigit()]  # the 2 of `2>/dev/null`
+        quote = max(have.rfind('"', 0, i), have.rfind("'", 0, i))
+        start = quote if quote >= 0 and have[:quote + 1].count(have[quote]) % 2 else have.rfind(" ", 0, i)
+        folder = have[start + 1:i]
+        if plugin.lower() not in folder.lower() or [w for w in rest.split() if not w.isdigit()] != words:
+            continue
+        p = os.path.expanduser(re.sub(r"\$\{?HOME\}?", "~", folder) + "/" + m.group(1))
+        if "$" in p or "%" in p or os.path.isfile(p):
+            return "yes"
+        state = "gone"
+    return state
+
+
+def park_plugin(plugin, scope="user", project=None, group=None, yes=False):
+    """Switch a plugin off in Claude Code's user settings (with a backup) and index its skills by their
+    current install path; `parked doctor` re-resolves the path when the plugin updates. Refused without yes
+    when the plugin holds more than skills. Returns (key, skills parked, what else is off)."""
     roots = [(p, g) for p, g in claude_plugin_roots(project) if p == plugin]
     if not roots:
         raise ValueError("no installed, enabled plugin named %s" % plugin)
+    extras = list(dict.fromkeys(x for _, g in roots for x in plugin_extras(plugin_root(g))))
+    if extras and not yes:
+        raise ValueError("%s has more than skills, and parking switches that off too: %s. Tell the user; when they agree, run it again with --yes" % (
+            plugin, ", ".join(extras)))
     reg = read_json(os.path.join(claude_dir(), "plugins", "installed_plugins.json"), {}) or {}
     key = next((k_ for k_ in (reg.get("plugins") or {}) if k_.split("@")[0] == plugin), plugin)
     p = os.path.join(claude_dir(), "settings.json")
@@ -1072,7 +1171,7 @@ def park_plugin(plugin, scope="user", project=None, group=None):
                      "features": features(read_text(f))}
             added.append(nm)
     save_manifest(scope, project, m)
-    return key, added
+    return key, added, extras
 
 
 def unpark(name, scope="user", project=None):
@@ -1249,6 +1348,32 @@ def reindex(scope, project=None, hosts=("claude", "codex")):
     return idx, targets, est_tokens(len(block)), big
 
 
+def hooks_off(plugin, project=None):
+    """Notes on the hooks of a parked plugin that nothing runs now. Hooks the user's settings.json runs itself are fine."""
+    if any(pl == plugin for pl, _ in claude_plugin_roots(project)):
+        return []  # switched on again by hand: its hooks run
+    own = _hook_entries((read_json(os.path.join(claude_dir(), "settings.json"), {}) or {}).get("hooks"))
+    off, gone, bad = [], [], []
+    for pl, g in claude_plugin_roots(project, include_disabled=True):
+        if pl != plugin:
+            continue
+        hooks, unread = plugin_hooks(plugin_root(g))
+        bad += unread
+        for h in hooks:
+            state = hook_kept(plugin, h, own)
+            if state != "yes":
+                (gone if state else off).append(hook_label(*h))
+    notes = []
+    if off:
+        notes.append("%s: parked, so its hooks do not run: %s; `unpark` a skill of it to switch them on, or copy them into settings.json with "
+                     "a path that an update does not move (a clone, not the versioned cache folder)" % (plugin, ", ".join(dict.fromkeys(off))))
+    if gone:
+        notes.append("%s: settings.json runs its hooks from a file that is gone: %s" % (plugin, ", ".join(dict.fromkeys(gone))))
+    if bad:
+        notes.append("%s: parked, and its hooks cannot be read: %s" % (plugin, ", ".join(dict.fromkeys(bad))))
+    return notes
+
+
 def parked_doctor(scope, project=None):
     """Problems: parked folders under a scanned root, index paths that no longer exist (plugin updates move
     them: re-resolved here), a parked name that is also active, skill features a plain read loses."""
@@ -1278,6 +1403,8 @@ def parked_doctor(scope, project=None):
                 nm, synced[nm]["id"], synced_off(synced[nm])))
         if e.get("features"):
             probs.append("%s: uses %s; the index marks it (unpark)" % (nm, ", ".join(e["features"])))
+    for plugin in sorted({nm.split(":")[0] for nm, e in m.items() if e["mode"] == "plugin"}):
+        probs += hooks_off(plugin, project)
     for p, why in dangling_links(project, park_dir(scope, project)):
         probs.append("dangling link %s %s; remove it, or record it with `parked alias NAME %s` and remove it" % (p, why, p))
     return probs
@@ -1306,8 +1433,10 @@ def cmd_park(a):
     project = a.project or os.getcwd()
     try:
         if a.plugin:
-            key, added = park_plugin(a.plugin, a.scope, project, a.group)
+            key, added, extras = park_plugin(a.plugin, a.scope, project, a.group, a.yes)
             print("disabled plugin %s in %s (backup kept) and parked %d skills: %s" % (key, os.path.join(claude_dir(), "settings.json"), len(added), ", ".join(added)))
+            if extras:
+                print("also off now: %s" % ", ".join(extras))
         else:
             if not a.name:
                 print("give a skill name, or --plugin NAME")
@@ -2626,6 +2755,7 @@ def main(argv=None):
     p.add_argument("--line", help="the index line (default: the description's 'Use when' clause)")
     p.add_argument("--soft", action="store_true", help="Claude Code only: skillOverrides off, folder stays")
     p.add_argument("--plugin", help="disable this Claude Code plugin and index its skills")
+    p.add_argument("--yes", action="store_true", help="with --plugin: the user agreed that its hooks, MCP servers, agents and commands stop too")
     p.set_defaults(fn=cmd_park)
     p = common(sp.add_parser("unpark", help="put a parked skill back where it was"))
     p.add_argument("name")
