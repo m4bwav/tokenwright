@@ -230,6 +230,13 @@ class ParkedHooksTest(Base):
             for command, want in (("sh ~/quirk/hooks/g.sh", "yes"), ('sh "$HOME/quirk/hooks/g.sh"', "yes"), ("sh ${HOME}/quirk/hooks/g.sh", "yes"),
                                   ("sh ~/quirk/v2/hooks/g.sh", "gone"), ("sh $CLONES/quirk/hooks/g.sh", "yes"), ("sh ~/quirk/hooks/g.sh --dry", ""), ("", "")):
                 self.assertEqual(tidy.hook_kept("quirk", hook, [("Stop", "", {"command": command})]), want, command)
+            self.assertEqual(tidy.hook_kept("quirk", hook, [("PreToolUse", "", {"command": "sh ~/quirk/hooks/g.sh"})]), "")
+
+    def test_doctor_says_when_the_hooks_of_a_parked_plugin_cannot_be_read(self):
+        root = with_hooks(self.home, "quirk", {"Stop": [("", "echo done")]})
+        run("park", "--plugin", "quirk", "--yes", "--project", self.proj)
+        write(os.path.join(root, "hooks", "hooks.json"), "{not json")
+        self.assertIn("quirk: parked, and its hooks cannot be read: hooks/hooks.json", self.doctor())
 
     def test_a_plugin_that_was_switched_on_again_has_no_note(self):
         with_hooks(self.home, "quirk", {"Stop": [("", "echo done")]})

@@ -2,6 +2,11 @@
 
 Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with the reason. Reasons cite findings in [RESEARCH.md](RESEARCH.md) (`R-`), lessons in [LEARNINGS.md](LEARNINGS.md) (`L-`), and test runs in [TESTS.md](TESTS.md) (`T-`). State in `evergreen.json`. Protocol: MAINTENANCE.md.
 
+### C-20261229-1 · 2026-12-29 · One fact from a documentation page (0.4.47)
+- because: in 14 days of one user's sessions 59 of 893 web answers were over 20,000 characters and held 62% of all fetched text; one page of 43,611 characters was read again from the cache for about 1.25 million tokens.
+- files: references/retrieval.md (One fact from a documentation page)
+- Grep the page's markdown instead of fetching the page. The sites that serve `.md` were tried on 2026-12-29; learn.microsoft.com, docs.npmjs.com, MDN and docs.astral.sh do not. What the habit saves in use was not measured.
+
 ### C-20261225-1 · 2026-12-25 · `usage --startup` and an agent that starts small (0.4.46)
 - because: R-20261225-1. In FreeHand's ablation the harness prompt and tools were the largest cost (1.52 and 1.67 times), and nothing here said what the startup context costs.
 - files: scripts/tw.py (usage_calls, startup_rollup, print_startup), agents/lean-worker.md (new, repo root), references/subagents.md, references/tw-commands.md, RESEARCH.md, tests, version fields

@@ -1061,17 +1061,17 @@ def _hook_entries(doc):
 
 def _plugin_docs(root, field, default):
     """What a plugin declares under a manifest field (`hooks`, `mcpServers`): its default file and the manifest's own
-    entry, which is a path, a list of paths, or the object itself. Returns ([object], [file that cannot be read])."""
+    entry, which is a path, a list of paths, or the object itself; a file named twice comes twice.
+    Returns ([object], [file that cannot be read])."""
     manifest = read_json(os.path.join(root, ".claude-plugin", "plugin.json"), {})
     own = manifest.get(field) if isinstance(manifest, dict) else None
-    docs, bad, seen = [], [], set()
+    docs, bad = [], []
     for x in [default] + (own if isinstance(own, list) else [own]):
         if isinstance(x, dict):
             docs.append(x)
         elif isinstance(x, str):
             p = os.path.join(root, x)
-            if os.path.isfile(p) and _norm_dir(p) not in seen:
-                seen.add(_norm_dir(p))
+            if os.path.isfile(p):
                 d = read_json(p)
                 docs.append(d) if isinstance(d, dict) else bad.append(x)
     return [d[field] if isinstance(d.get(field), dict) else d for d in docs], bad
@@ -1080,10 +1080,7 @@ def _plugin_docs(root, field, default):
 def plugin_hooks(root):
     """([(event, matcher, handler)], [hook file that cannot be read]) of an installed plugin."""
     docs, bad = _plugin_docs(root, "hooks", "hooks/hooks.json")
-    found = []
-    for d in docs:
-        found += [h for h in _hook_entries(d) if h not in found]
-    return found, bad
+    return [h for d in docs for h in _hook_entries(d)], bad
 
 
 def hook_label(event, matcher, handler):

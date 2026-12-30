@@ -6,6 +6,11 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 
 Entries before C-20261030-1 were written in the skill-tidy repository (m4bwav/skill-tidy); their paths are relative to that layout (the skill folder was `skills/skill-tidy`).
 
+### C-20261229-1 · 2026-12-29 · `park --plugin` names the hooks that stop, `parked doctor` lists them (0.4.47)
+- because: a switched-off plugin runs no hooks, and `park` did not say so. On one computer a guard against payments, one against ending programs by name and a consent check had gone off that way; the third was still off when `parked doctor` first looked.
+- files: scripts/tidy.py (plugin_extras, plugin_hooks, hook_kept, hooks_off, park_plugin, cmd_park), references/parking.md (Modes), ../../tests/test_tidy.py, version fields
+- `park --plugin` lists hooks, MCP servers, agents and commands, changes nothing, and wants `--yes`; a plugin with skills only parks as before. `parked doctor` names the hooks of parked plugins that nothing runs. A hook copied into the user's settings.json counts as kept when event, script, mode and plugin folder agree, and as gone when its file is missing.
+
 ### C-20261223-1 · 2026-12-23 · `parked find` knows C#, F# and C++ by name (0.4.45)
 - because: only letters and digits were read, and a lone letter is dropped as noise, so the language in "review my C++ code" had no effect. github.com/sickn33/agentic-awesome-skills repaired the same fault in its own search. On its 3,913 skill descriptions, 9 name C# and 9 name C++: 0 of 18 found before, 18 of 18 after, nothing else returned.
 - files: scripts/tidy.py (`_find_tokens`), ../../tests/test_tidy.py
