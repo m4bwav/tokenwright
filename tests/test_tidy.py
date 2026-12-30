@@ -191,6 +191,14 @@ class ParkedHooksTest(Base):
         self.assertNotIn("also off", text)
         self.assertNotIn("hooks", self.doctor())
 
+    def test_a_plugin_without_skills_is_not_parked(self):
+        installed(self.home, "guard")
+        before = self.settings()
+        rc, text = run("park", "--plugin", "guard", "--yes", "--project", self.proj)
+        self.assertEqual(rc, 1)
+        self.assertIn("guard has no skills to index", text)
+        self.assertEqual(self.settings(), before)
+
     def test_hooks_declared_in_the_manifest_and_damaged_files_count(self):
         inline = {"SessionStart": [{"hooks": [{"type": "command", "command": "echo hi"}]}]}
         for manifest, hooks, want in (({"hooks": inline}, None, "hook SessionStart"),

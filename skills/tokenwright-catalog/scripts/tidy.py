@@ -1140,6 +1140,8 @@ def park_plugin(plugin, scope="user", project=None, group=None, yes=False):
     roots = [(p, g) for p, g in claude_plugin_roots(project) if p == plugin]
     if not roots:
         raise ValueError("no installed, enabled plugin named %s" % plugin)
+    if not any(glob.glob(g) for _, g in roots):
+        raise ValueError("%s has no skills to index, so `unpark` and `parked doctor` would not know it; switch it off in /plugin instead" % plugin)
     extras = list(dict.fromkeys(x for _, g in roots for x in plugin_extras(plugin_root(g))))
     if extras and not yes:
         raise ValueError("%s has more than skills, and parking switches that off too: %s. Tell the user; when they agree, run it again with --yes" % (
