@@ -1091,9 +1091,10 @@ def plugin_extras(root):
     """What else stops when a plugin is switched off: the index brings back its skills only."""
     hooks, bad = plugin_hooks(root)
     found = ["hook " + x for x in dict.fromkeys(hook_label(*h) for h in hooks)] + ["hooks in %s (cannot be read)" % b for b in bad]
-    docs, bad = _plugin_docs(root, "mcpServers", ".mcp.json")
-    found += ["MCP server " + n for n in dict.fromkeys(n for d in docs for n in d)] + ["MCP servers in %s (cannot be read)" % b for b in bad]
-    for folder, what in (("agents", "agent "), ("commands", "command /")):
+    for field, default, what in (("mcpServers", ".mcp.json", "MCP server"), ("lspServers", ".lsp.json", "LSP server")):
+        docs, bad = _plugin_docs(root, field, default)
+        found += ["%s %s" % (what, n) for n in dict.fromkeys(n for d in docs for n in d)] + ["%ss in %s (cannot be read)" % (what, b) for b in bad]
+    for folder, what in (("agents", "agent "), ("commands", "command /"), ("output-styles", "output style ")):
         found += [what + os.path.splitext(os.path.basename(f))[0] for f in sorted(glob.glob(os.path.join(root, folder, "*.md")))]
     return found
 
@@ -1101,20 +1102,36 @@ def plugin_extras(root):
 PLUGIN_ROOT_RE = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/([^\"'\s]+)[\"']?([^|&;<>\"']*)")
 
 
-def hook_kept(plugin, hook, own):
+def _hook_command(handler):
+    """The command line of a handler; the exec form keeps its arguments in a list of their own."""
+    args = handler.get("args")
+    parts = [handler.get("command") or ""] + (args if isinstance(args, list) else [])
+    return " ".join('"%s"' % x if i and re.search(r"\s", x) else x for i, x in enumerate(map(str, parts))).replace("\\", "/")
+
+
+def _hook_tools(matcher):
+    """The tools a matcher names, None for all."""
+    return None if matcher in ("", "*") else set(re.split(r"\s*[|,]\s*", matcher))
+
+
+def hook_kept(plugin, hook, own, others=()):
     """How the user's own settings run a plugin's hook: "" not at all, "gone" when the file they name is missing, "yes".
-    Same event, same script inside a folder named after the plugin, same words after it (a guard script often has modes)."""
-    event, _, h = hook
-    cmd = str(h.get("command") or "").replace("\\", "/")
+    Same event, same script inside a folder named after the plugin (and not after one of the others), same words after
+    it (a guard script often has modes), and every tool of the plugin's matcher, in one entry or in several."""
+    event, matcher, h = hook
+    cmd = _hook_command(h)
     m = PLUGIN_ROOT_RE.search(cmd)
+    need, seen = _hook_tools(matcher), set()
     state = ""
-    for ev, _, o in own:
-        have = str(o.get("command") or "").replace("\\", "/")
+    for ev, tools, o in own:
+        have, tools = _hook_command(o), _hook_tools(tools)
         if ev != event or not have:
             continue
         if not m:
             if have == cmd:
-                return "yes"
+                seen |= tools or set()
+                if tools is None or need is not None and need <= seen:
+                    return "yes"
             continue
         i = have.find("/" + m.group(1))
         if i < 0:
@@ -1124,12 +1141,15 @@ def hook_kept(plugin, hook, own):
         quote = max(have.rfind('"', 0, i), have.rfind("'", 0, i))
         start = quote if quote >= 0 and have[:quote + 1].count(have[quote]) % 2 else have.rfind(" ", 0, i)
         folder = have[start + 1:i]
-        if plugin.lower() not in folder.lower() or [w for w in rest.split() if not w.isdigit()] != words:
+        if not any(plugin.lower() in x and x not in others for x in folder.lower().split("/")) or [w for w in rest.split() if not w.isdigit()] != words:
             continue
         p = os.path.expanduser(re.sub(r"\$\{?HOME\}?", "~", folder) + "/" + m.group(1))
         if "$" in p or "%" in p or os.path.isfile(p):
-            return "yes"
-        state = "gone"
+            seen |= tools or set()
+            if tools is None or need is not None and need <= seen:
+                return "yes"
+        else:
+            state = "gone"
     return state
 
 
@@ -1352,6 +1372,7 @@ def hooks_off(plugin, project=None):
     if any(pl == plugin for pl, _ in claude_plugin_roots(project)):
         return []  # switched on again by hand: its hooks run
     own = _hook_entries((read_json(os.path.join(claude_dir(), "settings.json"), {}) or {}).get("hooks"))
+    others = {pl.lower() for pl, _ in claude_plugin_roots(project, include_disabled=True)} - {plugin.lower()}
     off, gone, bad = [], [], []
     for pl, g in claude_plugin_roots(project, include_disabled=True):
         if pl != plugin:
@@ -1359,7 +1380,7 @@ def hooks_off(plugin, project=None):
         hooks, unread = plugin_hooks(plugin_root(g))
         bad += unread
         for h in hooks:
-            state = hook_kept(plugin, h, own)
+            state = hook_kept(plugin, h, own, others)
             if state != "yes":
                 (gone if state else off).append(hook_label(*h))
     notes = []
@@ -2754,7 +2775,7 @@ def main(argv=None):
     p.add_argument("--line", help="the index line (default: the description's 'Use when' clause)")
     p.add_argument("--soft", action="store_true", help="Claude Code only: skillOverrides off, folder stays")
     p.add_argument("--plugin", help="disable this Claude Code plugin and index its skills")
-    p.add_argument("--yes", action="store_true", help="with --plugin: the user agreed that its hooks, MCP servers, agents and commands stop too")
+    p.add_argument("--yes", action="store_true", help="with --plugin: the user agreed that its hooks, servers, agents, commands and output styles stop too")
     p.set_defaults(fn=cmd_park)
     p = common(sp.add_parser("unpark", help="put a parked skill back where it was"))
     p.add_argument("name")

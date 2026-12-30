@@ -127,8 +127,10 @@ def installed(home, plugin, *skills, version="1.0", enabled=True):
     root = os.path.join(home, ".claude", "plugins", "cache", "mk", plugin, version)
     for n in skills:
         skill(os.path.join(root, "skills"), n, PAINT + " Installed %s." % n)
-    write(os.path.join(home, ".claude", "plugins", "installed_plugins.json"),
-          json.dumps({"version": 2, "plugins": {plugin + "@mk": [{"scope": "user", "installPath": root}]}}))
+    p = os.path.join(home, ".claude", "plugins", "installed_plugins.json")
+    reg = tidy.read_json(p, {}) or {"version": 2, "plugins": {}}
+    reg["plugins"][plugin + "@mk"] = [{"scope": "user", "installPath": root}]
+    write(p, json.dumps(reg))
     p = os.path.join(home, ".claude", "settings.json")
     cur = tidy.read_json(p, {}) or {}
     cur.setdefault("enabledPlugins", {})[plugin + "@mk"] = enabled
@@ -227,8 +229,10 @@ class ParkedHooksTest(Base):
         self.keep("PostToolUse", 'py "%s/hooks/guards.py" kill' % clone)      # the wrong mode of the same script
         self.keep("PostToolUse", 'py "%s/other/hooks/guards.py" check' % self.tmp)      # somebody else's guards.py
         self.assertIn("do not run: PostToolUse (Write), Stop;", self.doctor())
-        self.keep("PostToolUse", 'py "%s\\hooks\\guards.py" check 2>/dev/null' % clone.replace("/", "\\"))
-        self.keep("Stop", "echo done")
+        self.keep("PostToolUse", 'py "%s/hooks/guards.py" check' % clone)      # the right one, for another tool
+        self.assertIn("do not run: PostToolUse (Write), Stop;", self.doctor())
+        self.keep("PostToolUse", 'py "%s\\hooks\\guards.py" check 2>/dev/null' % clone.replace("/", "\\"), "Edit|Write")
+        self.keep("Stop", "echo done", "")
         self.assertNotIn("quirk:", self.doctor().replace("quirk:quirk", ""))
 
     def test_a_kept_hook_may_use_home_and_no_quotes(self):
@@ -239,6 +243,37 @@ class ParkedHooksTest(Base):
                                   ("sh ~/quirk/v2/hooks/g.sh", "gone"), ("sh $CLONES/quirk/hooks/g.sh", "yes"), ("sh ~/quirk/hooks/g.sh --dry", ""), ("", "")):
                 self.assertEqual(tidy.hook_kept("quirk", hook, [("Stop", "", {"command": command})]), want, command)
             self.assertEqual(tidy.hook_kept("quirk", hook, [("PreToolUse", "", {"command": "sh ~/quirk/hooks/g.sh"})]), "")
+
+    def test_a_kept_hook_covers_every_tool_of_the_matcher(self):
+        own = lambda *matchers: [("Stop", x, {"command": "py $D/quirk/g.py kill"}) for x in matchers]
+        plain = lambda *matchers: [("Stop", x, {"command": "echo hi"}) for x in matchers]
+        for need, have, want in (("Bash|PowerShell", ["Bash"], ""), ("Bash|PowerShell", ["Bash", "PowerShell"], "yes"), ("Bash", ["*"], "yes"),
+                                 ("Bash", ["Write", "PowerShell | Bash"], "yes"), ("", ["Bash"], ""), ("*", [""], "yes")):
+            self.assertEqual(tidy.hook_kept("quirk", ("Stop", need, {"command": "py ${CLAUDE_PLUGIN_ROOT}/g.py kill"}), own(*have)), want, (need, have))
+            self.assertEqual(tidy.hook_kept("quirk", ("Stop", need, {"command": "echo hi"}), plain(*have)), want, (need, have))
+
+    def test_a_hook_with_its_arguments_in_a_list(self):
+        hook = ("Stop", "", {"command": "python", "args": ["${CLAUDE_PLUGIN_ROOT}/g.py", "kill"]})
+        for have, want in (({"command": "python", "args": ["$D/quirk/g.py", "kill"]}, "yes"), ({"command": 'python "$D/quirk/g.py" kill'}, "yes"),
+                           ({"command": "python", "args": ["$D/my clones/quirk/g.py", "kill"]}, "yes"), ({"command": "python", "args": ["$D/quirk/g.py", "check"]}, ""),
+                           ({"command": "python", "args": ["$D/else.py"]}, ""), ({"command": "python"}, ""), ({"command": "python", "args": 3}, "")):
+            self.assertEqual(tidy.hook_kept("quirk", hook, [("Stop", "", have)]), want, have)
+
+    def test_the_folder_of_another_plugin_does_not_count(self):
+        hook = ("Stop", "", {"command": "sh ${CLAUDE_PLUGIN_ROOT}/g.sh"})
+        own = [("Stop", "", {"command": "sh $D/quirk-extra/g.sh"})]
+        self.assertEqual(tidy.hook_kept("quirk", hook, own, {"quirk-extra"}), "")
+        self.assertEqual(tidy.hook_kept("quirk", hook, own, {"other"}), "yes")
+        for name in ("quirk", "quirk-extra"):
+            with_hooks(self.home, name, {"Stop": [("", GUARD + "x")]})
+        run("park", "--plugin", "quirk", "--yes", "--project", self.proj)
+        self.keep("Stop", 'py "$D/quirk-extra/hooks/guards.py" x', "")
+        self.assertIn("quirk: parked, so its hooks do not run: Stop", self.doctor())
+
+    def test_language_servers_and_output_styles_are_named_too(self):
+        root = with_hooks(self.home, "quirk", None, {"lspServers": {"pyright": {"command": "x"}}})
+        write(os.path.join(root, "output-styles", "terse.md"), "x")
+        self.assertIn("LSP server pyright, output style terse. Tell", run("park", "--plugin", "quirk", "--project", self.proj)[1])
 
     def test_doctor_says_when_the_hooks_of_a_parked_plugin_cannot_be_read(self):
         root = with_hooks(self.home, "quirk", {"Stop": [("", "echo done")]})
