@@ -73,6 +73,8 @@ claude plugin marketplace add m4bwav/tokenwright
 claude plugin install tokenwright@tokenwright
 ```
 
+Google Antigravity: `agy plugin install https://github.com/m4bwav/tokenwright`. That brings the skills; the hooks in `hooks/` are written for Claude Code and do not load there. Antigravity skips the subagents in `agents/` that list Claude Code's tools.
+
 Other agents: copy or link the folders under `skills/` into the agent's skills directory.
 
 Coming from skill-tidy: uninstall it and install tokenwright. Parked skills, backups and the parked index keep working: tidy.py still uses `~/.skill-tidy` and the same index markers. Run `python tw.py catalog parked index` once so the index points at the new tidy.py path.
