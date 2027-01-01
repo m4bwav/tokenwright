@@ -35,13 +35,18 @@ python tw.py results                           # tool output per request by mode
 python tw.py skill path/to/plugin              # what each skill costs: always, on trigger, on demand
 python tw.py outline src/app.ts                # its functions, classes and methods with first and last line
 python tw.py estimate big.log                  # rough tokens before you load something
+python tw.py crush big.json                    # a short view of a big JSON or log file, the full text saved beside
+python tw.py startdocs AGENTS.md               # what the start-up documents cost, by section
+python tw.py usage --by day                    # all transcripts added up, with an estimate in dollars
 python tw.py catalog conflicts                 # skills that compete for the same prompts (tidy.py)
 python tw.py catalog conflicts --together      # skills of different plugins that were loaded into one session
 ```
 
-`tw.py usage --startup` prices the startup context over all calls. In Claude Code the plugin also brings an agent, `tokenwright:lean-worker`, that starts without skills and MCP tools, for tasks with a complete brief.
+`tw.py usage --startup` prices the startup context over all calls; `media` and `audit` say what a smaller copy, a search or this plugin's own tools would have saved. In Claude Code the plugin also brings an agent, `tokenwright:lean-worker`, that starts without skills and MCP tools, for tasks with a complete brief.
 
 `tw.py catalog` forwards to `skills/tokenwright-catalog/scripts/tidy.py`, a second standard-library file: `lint`, `conflicts`, `triggers`, `check`, `apply`, `sections`, `split`, `budget`, `usage`, `offload`, `park`, `unpark`, `parked`, `startup`, `harvest`.
+
+`parked find TASK` ranks the parked skills for a task. `park --plugin` lists the hooks, servers and agents that stop with the plugin and asks for `--yes`. Both files have a page with real output: [Commands](https://github.com/m4bwav/tokenwright/wiki/Commands) and [Catalog](https://github.com/m4bwav/tokenwright/wiki/Catalog).
 
 Example `score` output on a real 187-turn session: about 28,000 avoidable tokens (files read twice), carried as about 3.3 million cache-read tokens because they entered early.
 
@@ -53,7 +58,7 @@ Token counts are estimates (characters / 2.3, measured on current Claude models)
 
 The plugin installs two hooks that do nothing until you set `TOKENWRIGHT_HOOKS`:
 
-- `warn`: a note to the agent when it reads a large file whole, and a meter note each time the session's tool output passes another ~43k tokens (about 100k characters).
+- `warn`: a note to the agent, once per file, when it reads a large file whole, and a meter note each time the session's tool output passes another ~43k tokens (about 100k characters).
 - `block`: also denies whole reads of large files, so the agent searches and reads a range instead.
 
 ## Works with
